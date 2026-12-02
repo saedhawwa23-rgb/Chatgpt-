@@ -1,0 +1,12 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE gw_person (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), external_subject text UNIQUE, full_name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE gw_role (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), code text UNIQUE NOT NULL, name text NOT NULL);
+CREATE TABLE gw_person_role (person_id uuid REFERENCES gw_person(id), role_id uuid REFERENCES gw_role(id), PRIMARY KEY (person_id, role_id));
+CREATE TABLE gw_project (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), canonical_key text UNIQUE NOT NULL, name text NOT NULL, owner_person_id uuid REFERENCES gw_person(id), status text NOT NULL CHECK (status IN ('planned','active','blocked','complete')), progress integer NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100), created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE gw_idea (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), title text NOT NULL, description text NOT NULL, submitted_by uuid REFERENCES gw_person(id), status text NOT NULL CHECK (status IN ('submitted','review','incubating','rejected')), created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE gw_requisition (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), canonical_key text UNIQUE NOT NULL, title text NOT NULL, amount numeric(14,2) NOT NULL CHECK (amount > 0), requested_by uuid REFERENCES gw_person(id), stage text NOT NULL CHECK (stage IN ('draft','submitted','approved','ordered','received')), created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE gw_audit_event (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_person_id uuid REFERENCES gw_person(id), action text NOT NULL, entity_type text NOT NULL, entity_id text NOT NULL, correlation_id uuid NOT NULL DEFAULT gen_random_uuid(), occurred_at timestamptz NOT NULL DEFAULT now(), evidence_hash text);
+CREATE TABLE gw_outbox_event (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), event_type text NOT NULL, aggregate_type text NOT NULL, aggregate_id text NOT NULL, schema_version integer NOT NULL DEFAULT 1, idempotency_key text UNIQUE NOT NULL, payload jsonb NOT NULL, attempts integer NOT NULL DEFAULT 0, published_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+
+INSERT INTO gw_role (code, name) VALUES ('admin','Platform Administrator'),('leader','Institutional Leader'),('finance','Finance Officer'),('procurement','Procurement Officer'),('teacher','Teacher/Mentor'),('student','Student') ON CONFLICT (code) DO NOTHING;

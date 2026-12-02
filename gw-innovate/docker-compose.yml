@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: gw_innovate
+      POSTGRES_USER: gw
+      POSTGRES_PASSWORD: change-me-in-local-only
+    ports:
+      - "5432:5432"
+    volumes:
+      - gw-postgres:/var/lib/postgresql/data
+      - ./db/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
+volumes:
+  gw-postgres:
