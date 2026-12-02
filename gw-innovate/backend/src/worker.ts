@@ -34,11 +34,13 @@ export type WorkerDependencies = {
   workerId?: string;
   pollMs?: number;
   lockTtlSeconds?: number;
+  /** Optional scope used by isolated live integration checks. */
+  jobIdAllowlist?: string[];
 };
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export function createWorker({ pool, redis, workerId = randomUUID(), pollMs = Number(process.env.GW_WORKER_POLL_MS ?? 5000), lockTtlSeconds = 120 }: WorkerDependencies) {
+export function createWorker({ pool, redis, workerId = randomUUID(), pollMs = Number(process.env.GW_WORKER_POLL_MS ?? 5000), lockTtlSeconds = 120, jobIdAllowlist }: WorkerDependencies) {
   async function claim(job: Job): Promise<Job | null> {
     const attempt = job.attempts + 1;
     const token = `${workerId}:${job.id}:${attempt}`;
@@ -168,6 +170,8 @@ export function createWorker({ pool, redis, workerId = randomUUID(), pollMs = Nu
   }
 
   async function pollOnce() {
+    const jobScope = jobIdAllowlist === undefined ? '' : ' AND id=ANY($2::uuid[])';
+    const queryValues = jobIdAllowlist === undefined ? [lockTtlSeconds] : [lockTtlSeconds, jobIdAllowlist];
     await pool.query(
       `WITH expired AS (
          UPDATE public.gw_scheduled_job
@@ -175,13 +179,14 @@ export function createWorker({ pool, redis, workerId = randomUUID(), pollMs = Nu
              completed_at=now(),lock_token=NULL,locked_at=NULL,updated_at=now()
          WHERE status='running' AND attempts >= max_attempts
            AND locked_at <= now() - ($1::int * interval '1 second')
+           ${jobScope}
          RETURNING id
        )
        UPDATE public.gw_job_execution e
        SET status='failed',error='Worker lease expired after the final permitted attempt',finished_at=now()
        FROM expired x
        WHERE e.job_id=x.id AND e.status='claimed'`,
-      [lockTtlSeconds]
+      queryValues
     );
     const due = await pool.query<Job>(
       `SELECT id,idempotency_key,kind,payload,attempts,max_attempts,status
@@ -189,8 +194,9 @@ export function createWorker({ pool, redis, workerId = randomUUID(), pollMs = Nu
        WHERE due_at <= now() AND attempts < max_attempts
          AND ((status IN ('pending','failed') AND available_at <= now()) OR
               (status='running' AND locked_at <= now() - ($1::int * interval '1 second')))
+         ${jobScope}
        ORDER BY due_at ASC LIMIT 50`,
-      [lockTtlSeconds]
+      queryValues
     );
     const results = await Promise.allSettled(due.rows.map(processJob));
     for (const result of results) if (result.status === 'rejected') console.error('GW worker failed to process a candidate job', errorText(result.reason));

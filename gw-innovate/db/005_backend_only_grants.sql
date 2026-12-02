@@ -1,6 +1,10 @@
 -- Backend-only security hardening for the 14 GW INNOVATE institutional tables.
 -- There are intentionally no client policies; only the trusted server-side
 -- PostgreSQL owner connection is expected to access the records.
+-- Default-ACL changes below apply to objects created by postgres only; they do
+-- not override Supabase defaults owned by supabase_admin. See SECURITY.md.
+-- Live API/worker checks are opt-in via .github/workflows/test.yml; they use
+-- synthetic records and never deliver external notifications.
 BEGIN;
 
 REVOKE ALL PRIVILEGES ON TABLE

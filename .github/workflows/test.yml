@@ -1,0 +1,70 @@
+name: GW INNOVATE checks and live integration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_live_synthetic_checks:
+        description: Run bounded live checks using synthetic data only (no external notification delivery)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gw-innovate-live-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks-and-live-integration:
+    if: github.ref == 'refs/heads/implementation/gw-innovate-complete-platform'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout implementation branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            gw-innovate/backend/package-lock.json
+            gw-innovate/web/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: gw-innovate/backend
+        run: npm ci
+
+      - name: Backend regression tests
+        working-directory: gw-innovate/backend
+        run: npm test
+
+      - name: Backend typecheck and build
+        working-directory: gw-innovate/backend
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Install frontend dependencies
+        working-directory: gw-innovate/web
+        run: npm ci
+
+      - name: Frontend typecheck and build
+        working-directory: gw-innovate/web
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Live synthetic API, database, Redis, and worker integration
+        if: inputs.confirm_live_synthetic_checks
+        working-directory: gw-innovate/backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          GW_JWT_SECRET: ${{ secrets.GW_JWT_SECRET }}
+          GW_LIVE_TEST_CONFIRM: I_CONFIRM_SYNTHETIC_GW_TEST
+        run: npm run test:live

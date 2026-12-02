@@ -106,6 +106,19 @@ describe('GW background worker', () => {
     expect(fixture.log.filter(entry => entry.text.includes('INSERT INTO public.gw_job_execution'))).toHaveLength(1);
   });
 
+  it('scopes both poll queries to an explicit job allowlist', async () => {
+    const fixture = makeFixture([job()]);
+    const allowlist = [job().id];
+    const worker = createWorker({ pool: fixture.pool as never, redis: fixture.redis as never, jobIdAllowlist: allowlist });
+    await worker.pollOnce();
+    const expired = fixture.log.find(entry => entry.text.includes('WITH expired'));
+    const selection = fixture.log.find(entry => entry.text.includes('SELECT id,idempotency_key,kind,payload,attempts,max_attempts'));
+    expect(expired?.text).toContain('id=ANY($2::uuid[])');
+    expect(expired?.values).toEqual([120, allowlist]);
+    expect(selection?.text).toContain('id=ANY($2::uuid[])');
+    expect(selection?.values).toEqual([120, allowlist]);
+  });
+
   it('selects and claims stale running jobs so a restarted worker can recover them', async () => {
     const stale = job({ attempts: 1, idempotency_key: 'stale-worker-recovery', status: 'running' });
     const fixture = makeFixture([stale]);

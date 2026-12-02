@@ -14,20 +14,19 @@ The Supabase security linter reports 14 informational `RLS Enabled No Policy` fi
 
 Live default-ACL inspection shows that future public tables created by `supabase_admin` would grant table privileges to `postgres`, `anon`, `authenticated`, and `service_role`; its sequence defaults grant sequence privileges to those roles, and its function defaults grant EXECUTE. The `postgres` migration role cannot change defaults owned by `supabase_admin` because it lacks membership. Migration 005 hardens future public objects created by `postgres`, not by `supabase_admin`. Keep schema creation on the controlled role and re-audit new objects. See `SECURITY.md`.
 
-## Upstash and worker
+## Upstash, API, and worker
 
-The Upstash REST endpoint previously passed `PONG` and a synthetic set/get/delete round trip. No institutional data was involved. In this continuation the Upstash and database runtime variables were not mounted in the sandbox, so the worker was not launched against live Supabase and Redis. The live harness could not verify job retrieval/execution, successful history persistence, live duplicate/idempotency behavior, retry/terminal-failure retention, or restart recovery. The live authenticated backend login and bounded record operation were also not run. Database metadata confirms the backend role has access, but is not a substitute for those application-level tests.
+The Upstash REST endpoint previously passed `PONG` and a synthetic set/get/delete round trip. No institutional data was involved. In this continuation the runtime variables were not available in the sandbox, so no live authenticated Express request or live worker execution was performed. The previous metadata and direct REST checks do not substitute for those application-level tests.
 
-The repository worker uses Supabase/PostgreSQL as the durable job source and Upstash Redis for temporary `SET NX EX` locks. It does not use QStash. Automated worker unit tests passed using fake database and Redis adapters. Do not treat these unit tests as live service verification. No real notifications were sent.
+`backend/tests/live.integration.ts` and `backend`'s `npm run test:live` command now provide a bounded synthetic integration test. When explicitly enabled in GitHub Actions, the harness verifies a server-side PostgreSQL connection, an Upstash synthetic set/get/delete probe, synthetic teacher login, project-accountability record create/read, finance-module role denial, and allowlisted worker jobs for success/idempotency, retry and terminal-history retention, and stale-running recovery. The worker's notification side effects are database rows only; no external delivery integration is invoked. Successful jobs, synthetic notifications/records/audits, the synthetic user and the Redis probe are cleaned up. It retains the terminal synthetic failure job for audit and reports its identifier.
 
-To run the service locally, provide the approved database, Upstash, and JWT secrets only through a secure runtime environment, then use:
+The manual-only workflow is `.github/workflows/test.yml`. It is restricted to `implementation/gw-innovate-complete-platform`; repository secrets are exposed only in the final live-test step, after checkout, dependency installation and builds. Set the workflow input `confirm_live_synthetic_checks` to `true`. No live run has been triggered, so authenticated API and live worker behavior remain **pending and unverified** until the user runs it and reviews its result.
 
-```bash
-cd gw-innovate/backend
-npm run worker
-```
+**GitHub dispatch constraint:** the repository default branch is `main`, and GitHub requires a `workflow_dispatch` workflow file to exist on the default branch before it can be dispatched. This workflow is intentionally only on the implementation branch, and this task does not modify `main` or merge PR #3. Therefore, the Run workflow control will not be available yet. The user must authorize a way to place this workflow on the default branch (for example, a separate approved change) before the requested manual run can occur; do not merge or copy it to `main` without that authorization.
 
-No credential values are stored in the repository, tests, or this document.
+The repository worker uses Supabase/PostgreSQL as the durable job source and Upstash Redis for temporary `SET NX EX` locks. It does not use QStash. Worker unit tests use fake database and Redis adapters and are not live service verification. No real notifications were sent.
+
+No credential values are stored in the repository, test source, or this document. Secret values are not printed by the live harness.
 
 ## Backups and restore
 
