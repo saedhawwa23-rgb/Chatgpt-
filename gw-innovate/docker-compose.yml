@@ -11,5 +11,6 @@ services:
       - gw-postgres:/var/lib/postgresql/data
       - ./db/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
       - ./db/002_persistent_workflows.sql:/docker-entrypoint-initdb.d/002_persistent_workflows.sql:ro
+      - ./db/003_background_jobs.sql:/docker-entrypoint-initdb.d/003_background_jobs.sql:ro
 volumes:
   gw-postgres:

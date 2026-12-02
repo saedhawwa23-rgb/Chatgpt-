@@ -12,6 +12,8 @@ The API now exposes persistent record workflows for all 15 institutional modules
 
 The implementation includes PostgreSQL migration `002_persistent_workflows.sql`, local Compose mounting for both migrations, and tests for bearer authentication, repository persistence, dean approval boundaries, procurement transitions, optimistic concurrency, and audit evidence.
 
+The connected Supabase project has now been verified healthy and migrations `001_initial`, `002_persistent_workflows`, and `003_background_jobs` were applied and inspected live. Upstash Redis connectivity was verified with a synthetic PONG and set/get/delete round trip. The polling worker uses Supabase as the durable job source and Upstash for distributed locks and temporary coordination.
+
 ## Verification commands
 
 From `gw-innovate/backend`:
@@ -27,6 +29,6 @@ For real persistence verification, start PostgreSQL with `docker compose -f ../d
 
 ## Remaining work and blockers
 
-The API has a functional generic record workflow for each official system, but domain-specific acceptance criteria, institutional forms, local procurement rules, tax/accounting configuration, IdP/SSO choice, notification provider, retention policy, and named approvers still require institutional decisions. The scheduled escalation worker, production user provisioning, email/push delivery, external ERP/OpenProject/Leihs adapters, backup/restore drill, security scan, full browser end-to-end suite, and Android client/integration are not yet verified complete.
+The API has a functional generic record workflow for each official system, but domain-specific acceptance criteria, institutional forms, local procurement rules, tax/accounting configuration, IdP/SSO choice, notification provider, retention policy, and named approvers still require institutional decisions. The live worker job execution, email/push delivery, external ERP/OpenProject/Leihs adapters, backup/restore drill, security scan, full browser end-to-end suite, and Android client/integration are not yet verified complete. Supabase currently reports a critical RLS-disabled finding for all public GW tables; policy design must be approved before enabling RLS.
 
 The existing repository’s Android implementation lives on separate feature branches and is intentionally not copied into this branch. A verified APK cannot be produced from this branch until the owner selects the Android integration boundary and supplies or approves the client source to integrate.
