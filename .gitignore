@@ -1,0 +1,5 @@
+gw-innovate/**/node_modules/
+gw-innovate/**/dist/
+.env
+
+**/*.tsbuildinfo

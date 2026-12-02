@@ -1,0 +1,35 @@
+# GW INNOVATE implementation status
+
+This increment continues the existing vertical slice on `implementation/gw-innovate-complete-platform`. It does not replace the USMAN AND UMAR Android application, modify `main`, merge PR #3, or deploy.
+
+## Implemented and verified
+
+The backend uses a PostgreSQL connection pool and repository abstraction in production. Authentication uses email/password verification with scrypt hashes and signed, expiring bearer tokens; the old `x-gw-user` development header is rejected. Server-side role checks gate institutional modules and procurement approval transitions.
+
+The API provides a generic record workflow across the 15 institutional modules, project-accountability and innovation/idea coverage, an authenticated role-checked single-record read by key, an audited sequential 12-stage procurement state machine, optimistic version checks, and notifications. Domain-specific acceptance criteria and forms remain outside this generic workflow.
+
+Migration `005_backend_only_grants.sql` applies backend-only deny-by-default grants for the 14 GW tables, removes default table/sequence grants for future `postgres`-owned public objects, and adds a unique `(job_id, attempt)` execution-history index. `gw_scheduled_job.idempotency_key` is already unique in migration 003. Compose mounts migration 005, which has been applied to the live Supabase project.
+
+Live verification confirmed that all 14 tables have RLS enabled with no client policies. `PUBLIC`, `anon`, `authenticated`, and `service_role` have no table privileges, while the backend's `postgres` role has CRUD access and `BYPASSRLS`. Direct REST GET and synthetic POST attempts were denied for every table (28/28, HTTP 401, PostgreSQL permission code `42501`). The web client contains no direct Supabase data client or database secret. Supabase's 14 informational `RLS Enabled No Policy` lint findings match this intentional deny-by-default design.
+
+The polling worker now supports injected dependencies for deterministic tests, Redis lock cleanup, atomic job-effect/completion/history commits, atomic failure/history finalization, bounded retries, unique attempt history, and stale-running lease recovery. Its optional `jobIdAllowlist` scopes both stale-job cleanup and normal polling; production startup leaves it unset. Unit tests assert both query scopes. The opt-in live harness uses this scope for every synthetic worker run.
+
+Backend regression tests passed **13/13**. Backend typecheck/build and frontend typecheck/build passed. Application tests cover bearer auth, record persistence and bounded key reads, project and idea modules, role denial, procurement, and audit evidence. Live SQL checks covered database ownership, RLS and grants. See `backend/tests/README.md` and `SECURITY.md`.
+
+## Verification not completed
+
+The sandbox did not have runtime database, Upstash, or JWT variables mounted, and GitHub secret values were not accessible to this environment. `backend/tests/live.integration.ts` and `npm run test:live` were added for authenticated Express login, synthetic project-accountability CRUD and role denial, Upstash connectivity, and allowlisted worker success/idempotency, retry/terminal-history retention, and stale-running recovery. The live tests have not run; these behaviors remain **unverified**. The earlier Upstash PONG and synthetic set/get/delete check does not verify the worker.
+
+`.github/workflows/test.yml` is manual-only, permits `main` and the implementation branch, runs normal backend/frontend tests and builds first, and passes repository secrets only to the final live-test step. GitHub requires `workflow_dispatch` workflow files to exist on the default branch before they can be manually dispatched. PR #3 is authorized for merge, after which the workflow can be triggered against `main` with `confirm_live_synthetic_checks=true`.
+
+The organization is on the Supabase Free plan. Automatic daily backups and PITR are not included. No isolated restoration target was available, so restore execution is **unverified**. The `supabase_admin` role's broader default grants are a residual risk: future tables, sequences, and functions created under that role receive grants to client/service roles, and `postgres` cannot alter those defaults. See `SECURITY.md` and `INTEGRATION_STATUS.md`.
+
+## Remaining risks and blockers
+
+Before relying on the live worker, trigger the workflow on `main` with `confirm_live_synthetic_checks=true`. Review the successful API/worker assertions and retained terminal-failure job identifier. Successful synthetic artifacts are cleaned up; no external notifications are sent.
+
+Backend dependency installation reports four audit findings: one moderate (`@vitest/mocker`), one high (`zod`), and two critical (`tinypool`, `vitest`). `npm audit` indicates fixes require major-version upgrades. Review and remediate these separately without weakening tests. Do not interpret local in-memory tests or Supabase metadata checks as the new live integration test.
+
+Domain-specific project/idea workflows, institutional forms and procurement rules, identity-provider choice, notification provider, retention policy, and named approvers still require institutional decisions. Email/push delivery and external ERP/OpenProject/Leihs adapters are not verified complete.
+
+The existing repository's Android implementation is on separate feature branches and was not copied or changed. No merge or deployment was performed. A verified APK requires a separately approved Android integration boundary and source.
