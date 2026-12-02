@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   checks-and-live-integration:
-    if: github.ref == 'refs/heads/implementation/gw-innovate-complete-platform'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/implementation/gw-innovate-complete-platform'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
