@@ -2,9 +2,16 @@
 
 ## Live Supabase verification
 
-The connected Supabase project is `mhjtsqslbpjslqbiaexx` and reported `ACTIVE_HEALTHY`. Migrations `001_initial`, `002_persistent_workflows`, and `003_background_jobs` were applied through the Supabase migration tool and verified through the live schema inspector. The database contains the GW INNOVATE canonical tables, workflow records, notifications, scheduled jobs, execution logs, scheduled escalations and integration cursor tables.
+The new connected Supabase project is `nplzikliinnukqldnnal` (`gw-innovate-db`) and reported `ACTIVE_HEALTHY` in `eu-west-1`. The existing GW INNOVATE migrations were applied successfully:
 
-The Supabase security linter currently reports a **critical RLS-disabled finding** for all 14 public GW tables. The backend is designed to be the only database access path, but RLS policy design must be approved before enabling it. No RLS remediation was auto-applied because enabling RLS without matching policies would block access and could damage the running integration.
+- `initial`
+- `persistent_workflows`
+- `background_jobs`
+- `enable_rls` (source file: `004_enable_rls.sql`)
+
+The project now contains the 14 GW INNOVATE canonical tables, workflow records, notifications, scheduled jobs, execution logs, scheduled escalations, and integration cursor tables.
+
+RLS is enabled on all 14 GW tables. No browser/client policies were created intentionally, so direct client access is deny-by-default. The trusted backend remains the only intended application data path. RLS is enabled but not forced for the table owner; production deployment must use the approved server-side database role and must never expose it to browser or Android clients.
 
 ## Live Upstash verification
 
@@ -27,6 +34,6 @@ The worker polls due Supabase jobs, uses a Redis `SET NX EX` lock, records every
 
 ## Live end-to-end verification status
 
-A disposable live harness was attempted using the supplied database password, the IPv4 Supavisor pooler, and sandbox-only certificate bypass. The pooler was reachable, but Supavisor rejected the connection with `ENOTFOUND: tenant/user postgres.mhjtsqslbpjslqbiaexx not found`. Therefore persistence after a fresh connection, rollback, optimistic concurrency against the live database, live worker execution, and notification persistence remain **NOT VERIFIED**. Temporary credentials and harness files were removed after the attempt; the certificate bypass was not added to production configuration.
+The supplied connection string still contains the literal placeholder `[YOUR-DATABASE-PASSWORD]`. A live PostgreSQL/worker harness cannot be run until the actual database password is supplied or a password-bearing `DATABASE_URL` is provisioned securely in the runtime environment. No database password is stored in the repository or included in this document.
 
-Backup/PITR availability and restore execution also require project-plan details or an isolated test project. The RLS-disabled finding remains an explicit production-readiness blocker until institutional policies are approved.
+Backup/PITR availability and restore execution require project-plan details or an isolated test project. The new project’s RLS baseline is now applied, but institutional review of the backend role, policy design, and deployment secret management remains required.
