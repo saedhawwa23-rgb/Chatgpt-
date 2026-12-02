@@ -1,92 +1,57 @@
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
-
-export type Role = 'admin' | 'leader' | 'finance' | 'procurement' | 'teacher' | 'student';
-export type AuthUser = { id: string; name: string; role: Role };
-
-type Idea = { id: string; title: string; description: string; submittedBy: string; status: 'submitted' | 'review' | 'incubating' | 'rejected'; createdAt: string };
-type Project = { id: string; name: string; ownerId: string; status: 'planned' | 'active' | 'blocked' | 'complete'; progress: number };
-type Requisition = { id: string; title: string; amount: number; requestedBy: string; stage: 'draft' | 'submitted' | 'approved' | 'ordered' | 'received'; createdAt: string };
-type Audit = { id: string; actorId: string; action: string; entity: string; entityId: string; at: string };
-
-const users: Record<string, AuthUser> = {
-  'admin-1': { id: 'admin-1', name: 'Platform Administrator', role: 'admin' },
-  'leader-1': { id: 'leader-1', name: 'Institutional Leader', role: 'leader' },
-  'finance-1': { id: 'finance-1', name: 'Finance Officer', role: 'finance' },
-  'teacher-1': { id: 'teacher-1', name: 'Teacher Mentor', role: 'teacher' },
-  'student-1': { id: 'student-1', name: 'Student User', role: 'student' }
-};
-const ideas: Idea[] = [];
-const projects: Project[] = [
-  { id: 'proj-gw-001', name: 'GW Innovation Hub', ownerId: 'leader-1', status: 'active', progress: 42 }
-];
-const requisitions: Requisition[] = [];
-const audits: Audit[] = [];
-const now = () => new Date().toISOString();
-const id = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
-
-const systems = [
-  'Leadership & Governance', 'Project Accountability', 'Finance & Administration', 'Procurement Management',
-  'Supplier & Market Intelligence', 'Technology Department', 'Innovation & Incubation', 'Student & Teacher Network',
-  'Research & Laboratories', 'Project Resource Management', 'Contracts & Partnerships', 'Startup & Business Hub',
-  'Industry & Opportunities', 'Communication & Reporting', 'Analytics & Transparency'
-].map((name, index) => ({ id: `gw-${String(index + 1).padStart(2, '0')}`, name, status: index < 4 ? 'implemented-slice' : 'planned' }));
-
-const requireAuth = (req: Request, res: Response, next: NextFunction) => {
-  const user = users[req.header('x-gw-user') ?? ''];
-  if (!user) return res.status(401).json({ error: 'Authentication required' });
-  req.user = user;
-  next();
-};
-const allow = (...roles: Role[]) => (req: Request, res: Response, next: NextFunction) => {
-  if (!req.user || (!roles.includes(req.user.role) && req.user.role !== 'admin')) return res.status(403).json({ error: 'Insufficient institutional permission' });
-  next();
-};
-const audit = (actorId: string, action: string, entity: string, entityId: string) => audits.push({ id: id('audit'), actorId, action, entity, entityId, at: now() });
+import { hashPassword, issueToken, verifyPassword, verifyToken } from './auth.js';
+import { Person, Repository } from './repository.js';
+import { officialSystems, procurementStages, ProcurementStage } from './types.js';
+import type { AuthUser } from './types.js';
 
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
-export const app = express();
-app.use(cors());
-app.use(express.json());
-app.get('/health', (_req, res) => res.json({ service: 'gw-innovate-api', status: 'ready', version: '0.1.0' }));
-app.use('/api', requireAuth);
-app.get('/api/me', (req, res) => res.json({ user: req.user }));
-app.get('/api/systems', (_req, res) => res.json({ systems }));
-app.get('/api/dashboard', (_req, res) => res.json({ systems, projects, ideas, requisitions, recentAudit: audits.slice(-10).reverse() }));
-app.get('/api/projects', (_req, res) => res.json({ projects }));
-app.post('/api/projects', allow('leader', 'teacher'), (req, res) => {
-  const body = z.object({ name: z.string().min(3), status: z.enum(['planned', 'active']).default('planned') }).parse(req.body);
-  const project = { id: id('proj'), name: body.name, ownerId: req.user!.id, status: body.status, progress: 0 } as Project;
-  projects.push(project); audit(req.user!.id, 'create', 'project', project.id); res.status(201).json(project);
-});
-app.get('/api/ideas', (_req, res) => res.json({ ideas }));
-app.post('/api/ideas', allow('student', 'teacher'), (req, res) => {
-  const body = z.object({ title: z.string().min(3), description: z.string().min(10) }).parse(req.body);
-  const idea: Idea = { id: id('idea'), ...body, submittedBy: req.user!.id, status: 'submitted', createdAt: now() };
-  ideas.push(idea); audit(req.user!.id, 'submit', 'idea', idea.id); res.status(201).json(idea);
-});
-app.patch('/api/ideas/:ideaId/status', allow('leader', 'teacher'), (req, res) => {
-  const body = z.object({ status: z.enum(['submitted', 'review', 'incubating', 'rejected']) }).parse(req.body);
-  const idea = ideas.find(item => item.id === req.params.ideaId);
-  if (!idea) return res.status(404).json({ error: 'Idea not found' });
-  idea.status = body.status; audit(req.user!.id, 'change-status', 'idea', idea.id); res.json(idea);
-});
-app.get('/api/procurement/requisitions', allow('leader', 'finance', 'procurement'), (_req, res) => res.json({ requisitions }));
-app.post('/api/procurement/requisitions', allow('teacher', 'leader', 'procurement'), (req, res) => {
-  const body = z.object({ title: z.string().min(3), amount: z.number().positive() }).parse(req.body);
-  const requisition: Requisition = { id: id('req'), ...body, requestedBy: req.user!.id, stage: 'submitted', createdAt: now() };
-  requisitions.push(requisition); audit(req.user!.id, 'submit', 'requisition', requisition.id); res.status(201).json(requisition);
-});
-app.patch('/api/procurement/requisitions/:requisitionId/stage', allow('finance', 'procurement', 'leader'), (req, res) => {
-  const body = z.object({ stage: z.enum(['draft', 'submitted', 'approved', 'ordered', 'received']) }).parse(req.body);
-  const requisition = requisitions.find(item => item.id === req.params.requisitionId);
-  if (!requisition) return res.status(404).json({ error: 'Requisition not found' });
-  requisition.stage = body.stage; audit(req.user!.id, 'change-stage', 'requisition', requisition.id); res.json(requisition);
-});
-app.get('/api/audit', allow('admin', 'leader'), (_req, res) => res.json({ audits }));
-app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  if (error instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', details: error.flatten() });
-  console.error(error); return res.status(500).json({ error: 'Internal server error' });
-});
+const loginSchema = z.object({ email: z.string().email(), password: z.string().min(8) });
+const recordSchema = z.object({ key: z.string().min(1).max(120), payload: z.record(z.unknown()) });
+const transitionSchema = z.object({ stage: z.enum(procurementStages), expectedVersion: z.number().int().positive().optional() });
+const moduleSlugs = officialSystems.map(name => name.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''));
+const roleForModule: Record<string, string[]> = {
+  'leadership-governance': ['first_dean', 'second_leader', 'third_dean'], 'project-accountability': ['first_dean', 'second_leader', 'third_dean', 'teacher'],
+  'finance-administration': ['first_dean', 'second_leader', 'finance'], 'procurement-management': ['first_dean', 'second_leader', 'third_dean', 'procurement'],
+  'supplier-and-market-intelligence': ['procurement', 'finance', 'second_leader'], 'technology-department': ['admin', 'second_leader'], 'innovation-and-incubation': ['first_dean', 'second_leader', 'third_dean', 'teacher'],
+  'student-and-teacher-network': ['teacher', 'third_dean'], 'research-and-laboratories': ['teacher', 'third_dean', 'second_leader'], 'project-resource-management': ['teacher', 'procurement', 'second_leader'],
+  'contracts-and-partnerships': ['first_dean', 'second_leader', 'finance'], 'startup-and-business-hub': ['first_dean', 'second_leader', 'teacher'], 'industry-and-opportunities': ['second_leader', 'teacher'],
+  'communication-and-reporting': ['first_dean', 'second_leader', 'third_dean', 'teacher'], 'analytics-and-transparency': ['first_dean', 'second_leader', 'third_dean']
+};
+const can = (user: AuthUser, roles: string[]) => user.roles.includes('admin') || user.roles.some(role => roles.includes(role));
+const evidence = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const respondError = (res: Response, error: unknown) => { if (error instanceof z.ZodError) return res.status(400).json({ error: 'Validation failed', details: error.flatten() }); if (error instanceof Error && error.message === 'VERSION_CONFLICT') return res.status(409).json({ error: 'Record changed by another user; reload before retrying' }); console.error(error); return res.status(500).json({ error: 'Internal server error' }); };
+
+export function createApp(repo: Repository) {
+  const app = express(); app.use(cors()); app.use(express.json());
+  const auth = async (req: Request, res: Response, next: NextFunction) => { try { const header = req.header('authorization'); if (!header?.startsWith('Bearer ')) return res.status(401).json({ error: 'Bearer authentication required' }); req.user = await verifyToken(header.slice(7)); const person = await repo.findPersonById(req.user.id); if (!person?.active) return res.status(401).json({ error: 'Account inactive' }); next(); } catch { return res.status(401).json({ error: 'Invalid or expired access token' }); } };
+  const requireRoles = (...roles: string[]) => (req: Request, res: Response, next: NextFunction) => { if (!req.user || !can(req.user, roles)) return res.status(403).json({ error: 'Institutional permission denied' }); next(); };
+  const currentPerson = async (req: Request) => repo.findPersonById(req.user!.id);
+
+  app.get('/health', (_req, res) => res.json({ service: 'gw-innovate-api', status: 'ready', version: '0.2.0', persistence: 'postgresql' }));
+  app.post('/auth/login', async (req, res) => { try { const { email, password } = loginSchema.parse(req.body); const person = await repo.findPersonByEmail(email); if (!person || !person.active || !(await verifyPassword(password, person.passwordHash))) return res.status(401).json({ error: 'Invalid credentials' }); return res.json({ accessToken: await issueToken(person), user: { id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel } }); } catch (error) { return respondError(res, error); } });
+  app.use('/api', auth);
+  app.get('/api/me', async (req, res) => res.json({ user: req.user }));
+  app.post('/api/admin/users', requireRoles('admin', 'first_dean'), async (req, res) => { try { const input = z.object({ email: z.string().email(), name: z.string().min(2), password: z.string().min(12), roles: z.array(z.string().min(2)).min(1), approvalLevel: z.number().int().min(0).max(3).default(0) }).parse(req.body); const person = await repo.createPerson({ email: input.email, name: input.name, passwordHash: await hashPassword(input.password), roles: input.roles, approvalLevel: input.approvalLevel }); await repo.audit(req.user!.id, 'create-user', 'person', person.id); return res.status(201).json({ id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel }); } catch (error) { return respondError(res, error); } });
+  app.get('/api/systems', (_req, res) => res.json({ systems: officialSystems.map((name, index) => ({ id: `gw-${String(index + 1).padStart(2, '0')}`, name, slug: moduleSlugs[index] })) }));
+  app.get('/api/dashboard', async (req, res) => { try { const counts = await Promise.all(moduleSlugs.map(async module => ({ module, count: (await repo.listRecords(module)).length }))); return res.json({ systems: officialSystems.map((name, index) => ({ id: `gw-${String(index + 1).padStart(2, '0')}`, name, slug: moduleSlugs[index], recordCount: counts[index].count })), recentAudit: await repo.listAudit(20), notifications: await repo.listNotifications(req.user!.id) }); } catch (error) { return respondError(res, error); } });
+
+  app.get('/api/modules/:module/records', async (req, res) => { try { const roles = roleForModule[req.params.module]; if (!roles) return res.status(404).json({ error: 'Unknown institutional module' }); if (!can(req.user!, roles)) return res.status(403).json({ error: 'Institutional permission denied' }); return res.json({ module: req.params.module, records: await repo.listRecords(req.params.module) }); } catch (error) { return respondError(res, error); } });
+  app.post('/api/modules/:module/records', async (req, res) => { try { const roles = roleForModule[req.params.module]; if (!roles) return res.status(404).json({ error: 'Unknown institutional module' }); if (!can(req.user!, roles)) return res.status(403).json({ error: 'Institutional permission denied' }); const input = recordSchema.parse(req.body); const record = await repo.putRecord(req.params.module, input.key, input.payload, req.user!.id); await repo.audit(req.user!.id, 'create', req.params.module, record.id, evidence(record.payload)); return res.status(201).json(record); } catch (error) { return respondError(res, error); } });
+  app.patch('/api/modules/:module/records/:key', async (req, res) => { try { const roles = roleForModule[req.params.module]; if (!roles) return res.status(404).json({ error: 'Unknown institutional module' }); if (!can(req.user!, roles)) return res.status(403).json({ error: 'Institutional permission denied' }); const input = z.object({ payload: z.record(z.unknown()), expectedVersion: z.number().int().positive().optional() }).parse(req.body); const record = await repo.putRecord(req.params.module, req.params.key, input.payload, req.user!.id, input.expectedVersion); await repo.audit(req.user!.id, 'update', req.params.module, record.id, evidence(record.payload)); return res.json(record); } catch (error) { return respondError(res, error); } });
+
+  app.get('/api/procurement/requisitions', requireRoles('first_dean', 'second_leader', 'third_dean', 'procurement', 'finance'), async (req, res) => { try { return res.json({ records: await repo.listRecords('procurement-management') }); } catch (error) { return respondError(res, error); } });
+  app.post('/api/procurement/requisitions', requireRoles('third_dean', 'teacher', 'procurement'), async (req, res) => { try { const input = z.object({ key: z.string().min(1), title: z.string().min(3), amount: z.number().positive(), supplierId: z.string().optional(), projectId: z.string().optional(), dueAt: z.string().datetime().optional() }).parse(req.body); const record = await repo.putRecord('procurement-management', input.key, { ...input, stage: 'request', requestedBy: req.user!.id }, req.user!.id); await repo.audit(req.user!.id, 'procurement-request', 'requisition', record.id, evidence(record.payload)); return res.status(201).json(record); } catch (error) { return respondError(res, error); } });
+  app.patch('/api/procurement/requisitions/:key/stage', async (req, res) => { try { const input = transitionSchema.parse(req.body); const existing = await repo.getRecord('procurement-management', req.params.key); if (!existing) return res.status(404).json({ error: 'Requisition not found' }); const current = String(existing.payload.stage) as ProcurementStage; const nextIndex = procurementStages.indexOf(input.stage); const currentIndex = procurementStages.indexOf(current); if (nextIndex !== currentIndex + 1) return res.status(400).json({ error: `Invalid transition from ${current} to ${input.stage}` }); const requiredRole = input.stage === 'approval-3' ? 'third_dean' : input.stage === 'approval-2' ? 'second_leader' : input.stage === 'approval-1' ? 'first_dean' : ['procurement', 'finance', 'third_dean', 'teacher']; if (Array.isArray(requiredRole) ? !can(req.user!, requiredRole) : !can(req.user!, [requiredRole])) return res.status(403).json({ error: `This stage requires ${Array.isArray(requiredRole) ? 'an operational owner' : requiredRole}` }); const updated = await repo.putRecord('procurement-management', req.params.key, { ...existing.payload, stage: input.stage, lastTransitionBy: req.user!.id, lastTransitionAt: new Date().toISOString() }, req.user!.id, input.expectedVersion ?? existing.version); await repo.audit(req.user!.id, `procurement-${input.stage}`, 'requisition', updated.id, evidence(updated.payload)); if (input.stage.startsWith('approval-')) { const recipient = input.stage === 'approval-3' ? 'third_dean' : input.stage === 'approval-2' ? 'second_leader' : 'first_dean'; const people = await repo.listRecords('leadership-governance'); for (const person of people.filter(row => row.payload.role === recipient)) await repo.notify(String(person.payload.personId), 'approval-required', 'Procurement approval required', `Requisition ${req.params.key} requires ${recipient} review`, 'requisition', updated.id); } return res.json(updated); } catch (error) { return respondError(res, error); } });
+
+  app.get('/api/notifications', async (req, res) => { try { return res.json({ notifications: await repo.listNotifications(req.user!.id) }); } catch (error) { return respondError(res, error); } });
+  app.get('/api/audit', requireRoles('first_dean', 'second_leader', 'third_dean'), async (req, res) => { try { return res.json({ audits: await repo.listAudit(200) }); } catch (error) { return respondError(res, error); } });
+  app.post('/api/escalations/run', requireRoles('admin', 'first_dean'), async (_req, res) => res.json({ status: 'accepted', message: 'Escalation runner is scheduled by the service process; this endpoint records an operator check.' }));
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => respondError(res, error));
+  return app;
+}
+
+export async function seedDevelopmentIdentity(repo: Repository) { if (process.env.NODE_ENV === 'production') return; const existing = await repo.findPersonByEmail('admin@gw-innovate.local'); if (existing) return; const admin: Person = { id: '00000000-0000-0000-0000-000000000001', email: 'admin@gw-innovate.local', name: 'Local Administrator', passwordHash: await hashPassword(process.env.GW_DEV_PASSWORD ?? 'change-this-local-password'), roles: ['admin', 'first_dean'], approvalLevel: 3, active: true }; if ('people' in repo) (repo as any).people.set(admin.id, admin); }

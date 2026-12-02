@@ -1,0 +1,4 @@
+export type AuthUser = { id: string; email: string; name: string; roles: string[]; approvalLevel: number };
+export const officialSystems = ['Leadership & Governance','Project Accountability','Finance & Administration','Procurement Management','Supplier & Market Intelligence','Technology Department','Innovation & Incubation','Student & Teacher Network','Research & Laboratories','Project Resource Management','Contracts & Partnerships','Startup & Business Hub','Industry & Opportunities','Communication & Reporting','Analytics & Transparency'];
+export const procurementStages = ['request','specification','budget-check','approval-3','approval-2','approval-1','tender','evaluation','award','purchase-order','receipt','closure'] as const;
+export type ProcurementStage = typeof procurementStages[number];
