@@ -1,39 +1,41 @@
 # Supabase and Upstash integration status
 
-## Live Supabase verification
+Last live verification: 2026-12-02. Supabase project `nplzikliinnukqldnnal` (`gw-innovate-db`) is `ACTIVE_HEALTHY` in `eu-west-1`; the organization plan is Free.
 
-The new connected Supabase project is `nplzikliinnukqldnnal` (`gw-innovate-db`) and reported `ACTIVE_HEALTHY` in `eu-west-1`. The existing GW INNOVATE migrations were applied successfully:
+## Supabase schema and access
 
-- `initial`
-- `persistent_workflows`
-- `background_jobs`
-- `enable_rls` (source file: `004_enable_rls.sql`)
+The project contains the 14 GW INNOVATE tables. Migrations `initial`, `persistent_workflows`, `background_jobs`, `enable_rls`, and `backend_only_grants_and_worker_idempotency` have been applied. The matching repository migration is `db/005_backend_only_grants.sql`.
 
-The project now contains the 14 GW INNOVATE canonical tables, workflow records, notifications, scheduled jobs, execution logs, scheduled escalations, and integration cursor tables.
+RLS is enabled on all 14 tables and is not forced for the table owner. No client policies exist. Live SQL inspection confirmed that `PUBLIC`, `anon`, `authenticated`, and `service_role` have no SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, or TRIGGER privileges on these tables. The tables are owned by `postgres`; it has CRUD access and `BYPASSRLS` and is the server-side database role used by the backend. This confirms the database privilege boundary, but does not constitute a live authenticated HTTP request through the Express backend.
 
-RLS is enabled on all 14 GW tables. No browser/client policies were created intentionally, so direct client access is deny-by-default. The trusted backend remains the only intended application data path. RLS is enabled but not forced for the table owner; production deployment must use the approved server-side database role and must never expose it to browser or Android clients.
+Direct REST verification used the project's publishable key and attempted one GET and one synthetic empty POST against every protected table. All 28 requests were denied with HTTP 401 and database code `42501`; no test data was created or read. The web source has no direct Supabase client or database secret. A live query found no public Storage buckets. The prior exposure review found no Storage policies and no custom public functions.
 
-## Live Upstash verification
+The Supabase security linter reports 14 informational `RLS Enabled No Policy` findings. This is intentional: all client/database role grants are revoked, and there are no permissive policies. [4]
 
-The supplied Upstash REST service passed `PONG`, synthetic set, synthetic get, and synthetic delete. No institutional records were written. The repository worker uses Upstash Redis only for distributed locks and temporary coordination; Supabase remains the permanent job and audit source of truth.
+Live default-ACL inspection shows that future public tables created by `supabase_admin` would grant table privileges to `postgres`, `anon`, `authenticated`, and `service_role`; its sequence defaults grant sequence privileges to those roles, and its function defaults grant EXECUTE. The `postgres` migration role cannot change defaults owned by `supabase_admin` because it lacks membership. Migration 005 hardens future public objects created by `postgres`, not by `supabase_admin`. Keep schema creation on the controlled role and re-audit new objects. See `SECURITY.md`.
 
-## Worker
+## Upstash and worker
 
-Run the worker with:
+The Upstash REST endpoint previously passed `PONG` and a synthetic set/get/delete round trip. No institutional data was involved. In this continuation the Upstash and database runtime variables were not mounted in the sandbox, so the worker was not launched against live Supabase and Redis. The live harness could not verify job retrieval/execution, successful history persistence, live duplicate/idempotency behavior, retry/terminal-failure retention, or restart recovery. The live authenticated backend login and bounded record operation were also not run. Database metadata confirms the backend role has access, but is not a substitute for those application-level tests.
+
+The repository worker uses Supabase/PostgreSQL as the durable job source and Upstash Redis for temporary `SET NX EX` locks. It does not use QStash. Automated worker unit tests passed using fake database and Redis adapters. Do not treat these unit tests as live service verification. No real notifications were sent.
+
+To run the service locally, provide the approved database, Upstash, and JWT secrets only through a secure runtime environment, then use:
 
 ```bash
 cd gw-innovate/backend
-export DATABASE_URL='...'
-export UPSTASH_REDIS_REST_URL='...'
-export UPSTASH_REDIS_REST_TOKEN='...'
-export GW_JWT_SECRET='...'
 npm run worker
 ```
 
-The worker polls due Supabase jobs, uses a Redis `SET NX EX` lock, records every attempt in `gw_job_execution`, retries with bounded exponential backoff, and marks terminal failures without stopping other jobs. It currently executes notification, escalation, and deadline-reminder jobs. QStash is intentionally not used.
+No credential values are stored in the repository, tests, or this document.
 
-## Live end-to-end verification status
+## Backups and restore
 
-The supplied connection string still contains the literal placeholder `[YOUR-DATABASE-PASSWORD]`. A live PostgreSQL/worker harness cannot be run until the actual database password is supplied or a password-bearing `DATABASE_URL` is provisioned securely in the runtime environment. No database password is stored in the repository or included in this document.
+The Supabase organization is on the Free plan. Supabase documentation says automatic daily database backups and PITR are not included on Free. No separate isolated restoration target was available, and no restore was attempted; restoration is **unverified**. Do not claim native scheduled backup/PITR or successful restore coverage for this project. Maintain an independent export/backup procedure and test restoration in an isolated environment before production reliance. [1] [2] [3]
 
-Backup/PITR availability and restore execution require project-plan details or an isolated test project. The new project’s RLS baseline is now applied, but institutional review of the backend role, policy design, and deployment secret management remains required.
+## References
+
+[1]: https://supabase.com/docs/guides/platform/backups "Supabase Database Backups documentation"
+[2]: https://supabase.com/docs/guides/platform/manage-your-usage/point-in-time-recovery "Supabase Point-in-Time Recovery documentation"
+[3]: https://supabase.com/pricing "Supabase pricing and plan comparison"
+[4]: https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy "Supabase RLS Enabled No Policy linter"

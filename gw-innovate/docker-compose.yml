@@ -13,5 +13,6 @@ services:
       - ./db/002_persistent_workflows.sql:/docker-entrypoint-initdb.d/002_persistent_workflows.sql:ro
       - ./db/003_background_jobs.sql:/docker-entrypoint-initdb.d/003_background_jobs.sql:ro
       - ./db/004_enable_rls.sql:/docker-entrypoint-initdb.d/004_enable_rls.sql:ro
+      - ./db/005_backend_only_grants.sql:/docker-entrypoint-initdb.d/005_backend_only_grants.sql:ro
 volumes:
   gw-postgres:
