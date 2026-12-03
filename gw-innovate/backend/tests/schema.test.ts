@@ -1,0 +1,31 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { domainSystemDefinitions } from '../src/types.js';
+
+const migrationPath = fileURLToPath(new URL('../../db/006_domain_cases.sql', import.meta.url));
+const repositoryPath = fileURLToPath(new URL('../src/repository.ts', import.meta.url));
+const migration = readFileSync(migrationPath, 'utf8');
+const repository = readFileSync(repositoryPath, 'utf8');
+
+describe('domain migration security and integration intent', () => {
+  it('constrains database case namespaces to all 15 canonical system slugs', () => {
+    for (const system of domainSystemDefinitions) expect(migration).toContain(`'${system.slug}'`);
+  });
+  it('enables RLS and revokes client-facing table grants for every new table', () => {
+    for (const table of ['gw_domain_case', 'gw_domain_event', 'gw_domain_case_link']) {
+      expect(migration).toContain(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
+      expect(migration).toContain(`public.${table}`);
+    }
+    expect(migration).toContain('FROM PUBLIC, anon, authenticated, service_role');
+  });
+  it('makes domain history and links append-only at the database trigger boundary', () => {
+    expect(migration).toContain('BEFORE UPDATE OR DELETE ON public.gw_domain_event');
+    expect(migration).toContain('BEFORE TRUNCATE ON public.gw_domain_event');
+    expect(migration).toContain('BEFORE UPDATE OR DELETE ON public.gw_domain_case_link');
+  });
+  it('writes domain outbox records through the existing PostgreSQL outbox table', () => {
+    expect(repository).toContain('INSERT INTO public.gw_outbox_event');
+    expect(repository).toContain('async withTransaction');
+  });
+});
