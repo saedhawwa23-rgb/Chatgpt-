@@ -1,5 +1,15 @@
 # GW INNOVATE implementation status
 
+## Current feature-branch snapshot
+
+This branch carries the typed-intake implementation from the unmerged prior work and adds a dedicated Expo/React Native client at `android-app/`. The API exposes all 15 server-defined systems, schema-validated case create/edit/submit operations, append-only case history, authorized cross-system links, server-provided role availability, and authenticated notifications. The web client consumes these APIs; the mobile client includes login, dynamic forms, case/project screens, history, links, account settings, and a polling inbox. The mobile API origin is institution-supplied rather than hard-coded.
+
+On this branch, backend tests passed **23/23**, backend typecheck/build passed, web typecheck/build passed, and the mobile TypeScript check and Expo lint passed. The Expo SDK compatibility check passed. The initial mobile audit found three moderate Expo-tooling advisories; instead of downgrading Expo, a narrowly scoped override pins `@expo/fingerprint`'s `minimatch` to patched version `11.0.8`. The resulting mobile audit reports **0 vulnerabilities** while retaining Expo SDK 58.
+
+`.github/workflows/android-build.yml` generates the Android project with Expo and runs `assembleRelease` on GitHub Actions, then uploads the APK artifact. No APK or successful Action run is claimed until that workflow actually succeeds. No local Gradle or Android build was run. PR #4 and its stopped review remain untouched; this feature branch is not merged or deployed.
+
+The 15 systems are **not represented as fully operational end-to-end institutional workflows**. Typed intake, drafts, submission, history and case links are implemented, but advanced approval/assignment/escalation transitions return HTTP 409 until approved policies and responsible authorities are configured. This constraint is deliberate and uses `[INSTITUTIONAL CONFIRMATION REQUIRED]`; backend-only PostgreSQL access remains in place, with no MongoDB or Supabase Auth. Backup/restore and live-worker verification are not asserted by this snapshot.
+
 This increment continues the existing vertical slice on `implementation/gw-innovate-complete-platform`. It does not replace the USMAN AND UMAR Android application, modify `main`, merge PR #3, or deploy.
 
 ## Implemented and verified

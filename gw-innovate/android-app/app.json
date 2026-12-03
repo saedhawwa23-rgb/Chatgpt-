@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "GW INNOVATE",
+    "slug": "gw-innovate-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "scheme": "gwinnovate",
+    "primaryColor": "#14283F",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.gwinnovate.mobile"
+    },
+    "android": {
+      "package": "com.gwinnovate.mobile",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#14283F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true
+        }
+      ]
+    ]
+  }
+}
