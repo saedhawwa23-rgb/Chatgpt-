@@ -43,3 +43,10 @@ The Supabase organization is on the Free plan. Supabase documentation says autom
 ## 2026-12-03 continuation boundary
 
 The stale-JWT authorization fix was implemented and tested in commit `6c8a95608401829686cff1ef2c505d67dd8a40b9`; authorization uses current database roles after token identity verification. The fail-closed workflow-policy validator and unit tests were added in commit `5a48e92bd7477aa7ac6800f74a0ccf77c20c1c60`. Migration `db/007_domain_workflow_configuration.sql` adds policy, policy-audit, assignment/deadline, and document tables with deny-by-default client privileges, but it has not been applied to Supabase or any live database. No live service credentials were used in this continuation, so live API, worker, migration, backup, and restore behavior remain unverified.
+
+## 2026-12-03 verification update — CI evidence
+
+- **Complete (tested): CI migration path.** Runs [47178526167](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47178526167) and [47178536348](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47178536348) passed on commit [`c61c673`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/c61c673f9d2188c976d561d370461cf07a2eaf2). GitHub-hosted PostgreSQL applied migrations 001–007 and passed table, RLS, grant, assignment, and deadline assertions.
+- **Complete (tested): Android release CI.** The same runs passed Expo prebuild and Gradle release APK compilation and uploaded `gw-innovate-android-apk-${GITHUB_SHA}`. Device/emulator testing is `UNVERIFIED`.
+- **Complete (tested): cross-stack reusable checks.** Backend 36/36 tests, typecheck/build/audit; web typecheck/build/audit; mobile TypeScript/lint/Expo config/contract tests/audit all passed in CI.
+- **UNVERIFIED: local service integration.** The sandbox lacks `docker`, `podman`, `psql`, `pg_dump`, `pg_restore`, `initdb`, and `postgres`, so local API/worker execution against Postgres, local backup/restore, and record/relationship/permission restoration checks were not run. No Supabase credentials were used.
