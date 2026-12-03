@@ -56,7 +56,7 @@ function validateDomainData(fields: DomainField[], data: Record<string, unknown>
 
 export function createApp(repo: Repository) {
   const app = express(); app.use(cors()); app.use(express.json());
-  const auth = async (req: Request, res: Response, next: NextFunction) => { try { const header = req.header('authorization'); if (!header?.startsWith('Bearer ')) return res.status(401).json({ error: 'Bearer authentication required' }); req.user = await verifyToken(header.slice(7)); const person = await repo.findPersonById(req.user.id); if (!person?.active) return res.status(401).json({ error: 'Account inactive' }); next(); } catch { return res.status(401).json({ error: 'Invalid or expired access token' }); } };
+  const auth = async (req: Request, res: Response, next: NextFunction) => { try { const header = req.header('authorization'); if (!header?.startsWith('Bearer ')) return res.status(401).json({ error: 'Bearer authentication required' }); const tokenUser = await verifyToken(header.slice(7)); const person = await repo.findPersonById(tokenUser.id); if (!person?.active) return res.status(401).json({ error: 'Account inactive' }); req.user = { id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel }; next(); } catch { return res.status(401).json({ error: 'Invalid or expired access token' }); } };
   const requireRoles = (...roles: string[]) => (req: Request, res: Response, next: NextFunction) => { if (!req.user || !can(req.user, roles)) return res.status(403).json({ error: 'Institutional permission denied' }); next(); };
   const getAuthorizedSystem = (req: Request, res: Response) => {
     const slug = Array.isArray(req.params.system) ? req.params.system[0] : req.params.system;
