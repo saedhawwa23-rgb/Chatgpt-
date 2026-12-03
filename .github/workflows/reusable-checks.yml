@@ -108,10 +108,16 @@ jobs:
           DO $$
           DECLARE t text;
           BEGIN
-            FOREACH t IN ARRAY ARRAY['gw_domain_case','gw_domain_event','gw_domain_case_link','gw_workflow_policy','gw_workflow_policy_audit','gw_case_assignment','gw_case_deadline','gw_case_document'] LOOP
+            FOREACH t IN ARRAY ARRAY['gw_domain_case','gw_domain_event','gw_domain_case_link','gw_workflow_policy','gw_workflow_policy_audit','gw_domain_document'] LOOP
               IF to_regclass('public.' || t) IS NULL THEN RAISE EXCEPTION 'missing table %', t; END IF;
               IF NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=t AND c.relrowsecurity) THEN RAISE EXCEPTION 'RLS disabled on %', t; END IF;
             END LOOP;
+          END $$;
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='gw_domain_case' AND column_name='assigned_person_id')
+              OR NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='gw_domain_case' AND column_name='deadline_at')
+            THEN RAISE EXCEPTION 'assignment/deadline columns missing'; END IF;
           END $$;
           DO $$
           BEGIN
