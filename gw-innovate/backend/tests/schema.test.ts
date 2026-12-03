@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { domainSystemDefinitions } from '../src/types.js';
 
 const migrationPath = fileURLToPath(new URL('../../db/006_domain_cases.sql', import.meta.url));
+const workflowMigrationPath = fileURLToPath(new URL('../../db/007_domain_workflow_configuration.sql', import.meta.url));
 const repositoryPath = fileURLToPath(new URL('../src/repository.ts', import.meta.url));
 const migration = readFileSync(migrationPath, 'utf8');
+const workflowMigration = readFileSync(workflowMigrationPath, 'utf8');
 const repository = readFileSync(repositoryPath, 'utf8');
 
 describe('domain migration security and integration intent', () => {
@@ -27,5 +29,19 @@ describe('domain migration security and integration intent', () => {
   it('writes domain outbox records through the existing PostgreSQL outbox table', () => {
     expect(repository).toContain('INSERT INTO public.gw_outbox_event');
     expect(repository).toContain('async withTransaction');
+  });
+  it('defines fail-closed workflow policy, audit, assignment, deadline, and document controls', () => {
+    for (const table of [
+      'gw_workflow_policy',
+      'gw_workflow_policy_audit',
+      'gw_domain_document',
+    ]) expect(workflowMigration).toContain(`CREATE TABLE public.${table}`);
+    expect(workflowMigration).toContain("CHECK (action IN ('created','updated','activated','deactivated'))");
+    expect(workflowMigration).toContain('UNIQUE (system_slug, version)');
+    expect(workflowMigration).toContain('assigned_person_id uuid REFERENCES public.gw_person(id)');
+    expect(workflowMigration).toContain('deadline_at timestamptz');
+    expect(workflowMigration).toContain('gw_domain_case_assignment_due_idx');
+    expect(workflowMigration).toContain('ALTER TABLE public.gw_domain_document ENABLE ROW LEVEL SECURITY');
+    expect(workflowMigration).toContain('FROM PUBLIC, anon, authenticated, service_role');
   });
 });

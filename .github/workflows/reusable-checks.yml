@@ -61,4 +61,63 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx expo lint
       - run: npx expo config --type public
+      - run: npm test
       - run: npm audit --audit-level=high
+
+  migrations:
+    name: Fresh PostgreSQL migrations and security assertions
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: gw_innovate
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gw_innovate"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create local Supabase-compatible client roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d gw_innovate -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN;
+          SQL
+      - name: Apply migrations 001 through 007
+        env:
+          PGPASSWORD: postgres
+        run: |
+          for migration in gw-innovate/db/00{1,2,3,4,5,6,7}_*.sql; do
+            echo "Applying ${migration}"
+            psql -h 127.0.0.1 -U postgres -d gw_innovate -v ON_ERROR_STOP=1 -f "${migration}"
+          done
+      - name: Verify tables, RLS, grants, and workflow controls
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d gw_innovate -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE t text;
+          BEGIN
+            FOREACH t IN ARRAY ARRAY['gw_domain_case','gw_domain_event','gw_domain_case_link','gw_workflow_policy','gw_workflow_policy_audit','gw_case_assignment','gw_case_deadline','gw_case_document'] LOOP
+              IF to_regclass('public.' || t) IS NULL THEN RAISE EXCEPTION 'missing table %', t; END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=t AND c.relrowsecurity) THEN RAISE EXCEPTION 'RLS disabled on %', t; END IF;
+            END LOOP;
+          END $$;
+          DO $$
+          BEGIN
+            IF has_table_privilege('anon', 'public.gw_domain_case', 'SELECT')
+              OR has_table_privilege('authenticated', 'public.gw_domain_case', 'SELECT')
+              OR has_table_privilege('service_role', 'public.gw_domain_case', 'SELECT')
+            THEN RAISE EXCEPTION 'client SELECT privilege was not revoked'; END IF;
+          END $$;
+          SQL

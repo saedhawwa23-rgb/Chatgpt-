@@ -9,10 +9,13 @@ services:
       - "5432:5432"
     volumes:
       - gw-postgres:/var/lib/postgresql/data
+      - ./db/000_local_test_roles.sql:/docker-entrypoint-initdb.d/000_local_test_roles.sql:ro
       - ./db/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
       - ./db/002_persistent_workflows.sql:/docker-entrypoint-initdb.d/002_persistent_workflows.sql:ro
       - ./db/003_background_jobs.sql:/docker-entrypoint-initdb.d/003_background_jobs.sql:ro
       - ./db/004_enable_rls.sql:/docker-entrypoint-initdb.d/004_enable_rls.sql:ro
       - ./db/005_backend_only_grants.sql:/docker-entrypoint-initdb.d/005_backend_only_grants.sql:ro
+      - ./db/006_domain_cases.sql:/docker-entrypoint-initdb.d/006_domain_cases.sql:ro
+      - ./db/007_domain_workflow_configuration.sql:/docker-entrypoint-initdb.d/007_domain_workflow_configuration.sql:ro
 volumes:
   gw-postgres:
