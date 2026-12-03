@@ -6,11 +6,13 @@ on:
     paths:
       - 'gw-innovate/android-app/**'
       - '.github/workflows/android-build.yml'
+      - '.github/workflows/reusable-checks.yml'
   push:
     branches: [feature/gw-innovate-expo-mobile-platform]
     paths:
       - 'gw-innovate/android-app/**'
       - '.github/workflows/android-build.yml'
+      - '.github/workflows/reusable-checks.yml'
   workflow_dispatch:
 
 permissions:
@@ -21,6 +23,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    name: Backend, web, and mobile checks
+    uses: ./.github/workflows/reusable-checks.yml
+
   build-apk:
     name: Prebuild and compile release APK
     runs-on: ubuntu-latest

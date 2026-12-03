@@ -43,3 +43,12 @@ Backend dependency installation reports four audit findings: one moderate (`@vit
 Domain-specific project/idea workflows, institutional forms and procurement rules, identity-provider choice, notification provider, retention policy, and named approvers still require institutional decisions. Email/push delivery and external ERP/OpenProject/Leihs adapters are not verified complete.
 
 The existing repository's Android implementation is on separate feature branches and was not copied or changed. No merge or deployment was performed. A verified APK requires a separately approved Android integration boundary and source.
+
+
+## 2026-12-03 continuation evidence
+
+- Phase 0: restored `feature/gw-innovate-expo-mobile-platform` at expected starting HEAD `ea1ec0d572ff7968d495900d1323a5c9f796bfd9`; the working tree was clean before this continuation. The stale-JWT fix was **missing** at inspection; the fail-closed workflow policy file was **missing** at inspection.
+- Phase 1: **Complete (tested)** in commit `6c8a95608401829686cff1ef2c505d67dd8a40b9`. API authentication now verifies the bearer token identity, reloads the active person, and replaces JWT role/identity claims with current database values before authorization. Regression coverage proves both privilege downgrade and role revocation deny access. `npm test`: 35/35 passed, exit 0; `npm run typecheck`: exit 0; `npm run build`: exit 0.
+- Policy foundation: **Partial** in commit `5a48e92bd7477aa7ac6800f74a0ccf77c20c1c60`. `workflowPolicy.ts` validates configured roles, transitions, deadlines and escalation roles and fails closed for inactive, missing, unconfigured, or unauthorized transitions. Unit tests: 11 passed, included in the 35/35 backend result. Migration `007_domain_workflow_configuration.sql` is written but **not applied**. Admin policy CRUD, persistence-backed policy loading, and production transition execution remain unfinished and require institutional confirmation.
+- CI: `reusable-checks.yml` now covers backend, web, and mobile checks; `android-build.yml` calls it before the APK job. Web typecheck/build and mobile TypeScript/lint/Expo config/audit all passed locally with exit 0. Native Android release compilation is **UNVERIFIED** because no Android SDK tools are installed in this sandbox.
+- Current branch remains unmerged and undeployed. No live database migration, live worker run, backup restore, or Android release build is claimed by this continuation.

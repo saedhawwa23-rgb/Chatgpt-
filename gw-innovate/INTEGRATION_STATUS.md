@@ -38,3 +38,8 @@ The Supabase organization is on the Free plan. Supabase documentation says autom
 [2]: https://supabase.com/docs/guides/platform/manage-your-usage/point-in-time-recovery "Supabase Point-in-Time Recovery documentation"
 [3]: https://supabase.com/pricing "Supabase pricing and plan comparison"
 [4]: https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy "Supabase RLS Enabled No Policy linter"
+
+
+## 2026-12-03 continuation boundary
+
+The stale-JWT authorization fix was implemented and tested in commit `6c8a95608401829686cff1ef2c505d67dd8a40b9`; authorization uses current database roles after token identity verification. The fail-closed workflow-policy validator and unit tests were added in commit `5a48e92bd7477aa7ac6800f74a0ccf77c20c1c60`. Migration `db/007_domain_workflow_configuration.sql` adds policy, policy-audit, assignment/deadline, and document tables with deny-by-default client privileges, but it has not been applied to Supabase or any live database. No live service credentials were used in this continuation, so live API, worker, migration, backup, and restore behavior remain unverified.
