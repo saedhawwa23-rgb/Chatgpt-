@@ -2,6 +2,7 @@ import React, { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 import { AnalyticsDashboard, AnnouncementsFeed, OpportunitiesBoard } from './session7';
+import { GovernanceDashboard, TechnologyReviewQueue } from './session8';
 
 type Field = { key: string; label: string; kind: 'text' | 'textarea' | 'number' | 'date' | 'choice'; required: boolean; options?: string[] };
 type System = { id: string; name: string; slug: string; fields: Field[]; status: string; workflowStatus: string; available: boolean };
@@ -138,7 +139,7 @@ function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [systems, setSystems] = useState<System[]>([]);
   const [active, setActive] = useState<System | null>(null);
-  const [section, setSection] = useState<'systems' | 'opportunities' | 'announcements' | 'analytics'>('systems');
+  const [section, setSection] = useState<'systems' | 'opportunities' | 'announcements' | 'analytics' | 'governance' | 'technology'>('systems');
   const [cases, setCases] = useState<DomainCase[]>([]);
   const [selected, setSelected] = useState<DomainCase | null>(null);
   const [events, setEvents] = useState<CaseEvent[]>([]);
@@ -176,7 +177,7 @@ function App() {
   }, [token, user]);
 
   async function chooseSystem(system: System) {
-    const session7Sections: Record<string, 'opportunities' | 'announcements' | 'analytics'> = { 'industry-opportunities': 'opportunities', 'communication-reporting': 'announcements', 'analytics-transparency': 'analytics' };
+    const session7Sections: Record<string, 'opportunities' | 'announcements' | 'analytics'> = { 'industry-opportunities': 'opportunities', 'communication-reporting': 'announcements', 'analytics-transparency': 'analytics', 'leadership-governance': 'governance', 'technology-department': 'technology' };
     const session7Section = session7Sections[system.slug];
     if (session7Section) { setActive(null); setSection(session7Section); setError(''); setNotice(''); return; }
     setSection('systems');
@@ -255,7 +256,7 @@ function App() {
     <section className="intro"><div><p className="eyebrow">INSTITUTIONAL WORKSPACE</p><h1>Innovation, projects and opportunity.</h1><p className="intro-copy">Create and track records in systems your account is permitted to use. Approval rules and institutional authorities are not inferred by this interface.</p></div><div className="summary-box"><strong>{systems.length || '—'}</strong><span>official systems</span><small>{availableCount} available to this account</small></div></section>
     {error && <div className="notice error" role="alert">{error}<button aria-label="Dismiss" onClick={() => setError('')}>×</button></div>}
     {notice && <div className="notice success" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
-    <nav className="session7-shortcuts" aria-label="Session 7 workspaces"><button className={section === 'systems' ? 'selected' : ''} onClick={() => { setSection('systems'); setActive(null); }}>Systems</button><button className={section === 'opportunities' ? 'selected' : ''} onClick={() => { setSection('opportunities'); setActive(null); }}>Opportunities</button><button className={section === 'announcements' ? 'selected' : ''} onClick={() => { setSection('announcements'); setActive(null); }}>Announcements</button>{user.roles.some(role => ['admin', 'first_dean', 'second_leader', 'third_dean'].includes(role)) && <button className={section === 'analytics' ? 'selected' : ''} onClick={() => { setSection('analytics'); setActive(null); }}>Analytics</button>}</nav>
+    <nav className="session7-shortcuts" aria-label="Institutional workspaces"><button className={section === 'systems' ? 'selected' : ''} onClick={() => { setSection('systems'); setActive(null); }}>Systems</button><button className={section === 'opportunities' ? 'selected' : ''} onClick={() => { setSection('opportunities'); setActive(null); }}>Opportunities</button><button className={section === 'announcements' ? 'selected' : ''} onClick={() => { setSection('announcements'); setActive(null); }}>Announcements</button>{user.roles.some(role => ['admin', 'first_dean', 'second_leader', 'third_dean'].includes(role)) && <button className={section === 'analytics' ? 'selected' : ''} onClick={() => { setSection('analytics'); setActive(null); }}>Analytics</button>}{user.roles.includes('first_dean') && <button className={section === 'governance' ? 'selected' : ''} onClick={() => { setSection('governance'); setActive(null); }}>Governance</button>}{user.roles.some(role => ['teacher', 'third_dean'].includes(role)) && <button className={section === 'technology' ? 'selected' : ''} onClick={() => { setSection('technology'); setActive(null); }}>Technology Reviews</button>}</nav>
     <section className={`workspace ${section !== 'systems' ? 'tools-hidden' : ''}`}>
       <aside className="system-panel"><div className="panel-heading"><div><p className="eyebrow">PORTFOLIO</p><h2>Systems</h2></div>{loading && <span className="spinner-label">Loading</span>}</div><nav className="system-list" aria-label="Official GW systems">{systems.map((system, index) => <button key={system.slug} className={`system-item ${active?.slug === system.slug ? 'selected' : ''}`} disabled={!system.available} onClick={() => void chooseSystem(system)}><span className="system-index">{String(index + 1).padStart(2, '0')}</span><span className="system-label">{system.name}<small>{system.available ? 'Domain intake available' : 'Access not assigned'}</small></span><span className={`access-dot ${system.available ? 'granted' : ''}`} /></button>)}</nav></aside>
       <section className="case-panel" aria-live="polite">{!active ? <div className="empty-state"><div className="empty-icon">15</div><p className="eyebrow">EVIDENCE-FIRST SYSTEMS</p><h2>Select an available system</h2><p>System names are official. Counts and case records are loaded from the authenticated backend; no sample institutional records are seeded here.</p></div> : active.slug === 'procurement-management' ? <><ProcurementWorkspace token={token} user={user} onBack={() => { setActive(null); resetForm(); }} /><SupplierIntelligencePanel token={token} /></> : active.slug === 'research-laboratories' ? <LaboratoryWorkspace token={token} onBack={() => { setActive(null); resetForm(); }} /> : active.slug === 'student-teacher-network' ? <><MentorshipInbox token={token} /><button className="text-button" onClick={() => { setActive(null); resetForm(); }}>← All systems</button></> : active.slug === 'contracts-partnerships' ? <><ContractsDashboard token={token} /><button className="text-button" onClick={() => { setActive(null); resetForm(); }}>← All systems</button></> : active.slug === 'startup-business-hub' ? <><StartupsDashboard token={token} userId={user?.id ?? ''} roles={user?.roles ?? []} /><button className="text-button" onClick={() => { setActive(null); resetForm(); }}>← All systems</button></> : <>
@@ -280,6 +281,8 @@ function App() {
     {section === 'opportunities' && <div className="session7-panel"><OpportunitiesBoard token={token} user={user} onBack={() => setSection('systems')} /></div>}
     {section === 'announcements' && <div className="session7-panel"><AnnouncementsFeed token={token} user={user} onBack={() => setSection('systems')} /></div>}
     {section === 'analytics' && <div className="session7-panel"><AnalyticsDashboard token={token} user={user} onBack={() => setSection('systems')} /></div>}
+    {section === 'governance' && <div className="session7-panel"><GovernanceDashboard token={token} user={user} onBack={() => setSection('systems')} /></div>}
+    {section === 'technology' && <div className="session7-panel"><TechnologyReviewQueue token={token} user={user} onBack={() => setSection('systems')} /></div>}
     <footer><span>GW INNOVATE · Evidence-first institutional workspace</span><span>API-connected · no seeded institutional data</span></footer>
   </main>;
 }
