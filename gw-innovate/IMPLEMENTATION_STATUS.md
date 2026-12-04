@@ -206,9 +206,9 @@ The React web application exposes a role-aware Governance Dashboard and Technolo
 - Backend: **63/63 passed**; typecheck and build passed. Focused coverage verifies student governance denial, activation authorization, technology queue creation, student access denial/self-review protection, feasibility gating, audit evidence, and accurate oversight aggregates/escalations.
 - Web: typecheck and production build passed after `npm ci`.
 - Expo Android: TypeScript passed, Expo lint passed with 2 non-blocking hook warnings in the new panel, Expo public config passed, and contract tests passed **6/6**.
-- CI migration workflow now applies migrations 001–013 and asserts RLS plus revoked client privileges for both Session 8 tables.
+- CI migration workflow now applies migrations 001–013 and asserts RLS plus revoked client privileges for both Session 8 tables. PR-triggered GitHub Actions run [`47416798135`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47416798135) passed for tested commit [`bcdcc56d7b8f75b82960fc64ea07b754c56e17d4`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/bcdcc56d7b8f75b82960fc64ea07b754c56e17d4): backend, web, mobile, fresh PostgreSQL migrations/security, and Android APK jobs all succeeded.
 
 ### Remaining boundaries
 
 - Governance approval chains, escalation ownership/timers, budget/procurement definitions, technology-review rubric, reviewer assignment, and institutional policy thresholds: **UNVERIFIED** — [INSTITUTIONAL CONFIRMATION REQUIRED].
-- Live Supabase migration, production deployment, GitHub Actions verification for the new head, Android device/emulator runtime, and external email/push delivery: **UNVERIFIED**. No live Supabase credentials or production records were used.
+- Live Supabase migration, production deployment, Android device/emulator runtime and external email/push delivery: **UNVERIFIED**. The tested PR head passed GitHub Actions run 47416798135. No live Supabase credentials or production records were used.
