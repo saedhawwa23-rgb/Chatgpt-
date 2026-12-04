@@ -108,7 +108,12 @@ The backend suite passes **48/48** tests, including student decision denial, tea
 
 ## 2026-12-04 Session 6 — Contracts & Partnerships and Startup & Business Hub
 
-Session 6 gate: PR #5 remains **OPEN** at `3fdea23cc65416428d429f0b069b4bf89ee041ab`; that SHA is an ancestor of the current PR head. Session 5 foundation audit: backend 48/48 tests, web/mobile checks, migration 009 CI assertions, and GitHub Actions run `47379201487` are **Complete (tested)**; no missing foundation was found. Main, PR #4, and live Supabase remain untouched.
+Session 6 gate: PR #5 remains **OPEN** at head `91753086f768ab6b1962a96cf082ff22ed9b46b3`. The stated base SHA `3fdea23cc65416428d429f0b069b4bf89ee041ab` is an ancestor of this head. The Session 5 foundation audit—backend 48/48 tests, web/mobile checks, migration 009 CI assertions, and GitHub Actions run `47379201487`—is **Complete (tested)**; no missing foundation was found. Main, PR #4, and live Supabase remain untouched.
+
+### System status
+
+- System 11 — Contracts & Partnerships: **Complete (tested)**.
+- System 12 — Startup & Business Hub: **Complete (tested)**.
 
 ### Part 1 — Contracts & Partnerships (System 11)
 
@@ -130,8 +135,8 @@ All required Session 6 backend behaviors are **Complete (tested)**: 52/52 backen
 
 ### Part 4 — Web and Mobile
 
-Contracts dashboard with milestone tracking and Startups dashboard with founder/support views are **Complete (tested)** locally. React web typecheck/build and Expo TypeScript/lint/config/contract tests pass. The web client is implemented in `web/src/main.tsx`; the Expo client is implemented in `android-app/App.tsx`.
+Contracts dashboard with milestone tracking and Startups dashboard with founder/support views: **Complete (tested)**. React web typecheck/build and Expo TypeScript/lint/config/contract tests passed locally and in CI. The web client is implemented in `web/src/main.tsx`; the Expo client is implemented in `android-app/App.tsx`.
 
 ### Part 5 — Migration and CI
 
-Migration `010_contracts_startups.sql`, RLS, revoked client grants, and CI assertions are implemented: **Partial** pending the remote reusable CI run. The local backend suite, web/mobile checks, and `git diff --check` pass; fresh PostgreSQL migration execution and Android release compilation remain remote gates.
+Migration `010_contracts_startups.sql`, RLS, revoked client grants, and CI assertions: **Complete (tested)**. Reusable GitHub Actions run [`47385309706`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47385309706) passed for commit `91753086f768ab6b1962a96cf082ff22ed9b46b3`. Results: backend tests/typecheck/build/audit — success; web typecheck/build/audit — success; mobile TypeScript/lint/Expo config/audit — success; fresh PostgreSQL migrations and security assertions — success; Expo prebuild and Android release APK compilation — success. A duplicate run, [`47385300991`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47385300991), also passed for the same commit. No live Supabase migration, merge, deployment, or push to `main` occurred.
