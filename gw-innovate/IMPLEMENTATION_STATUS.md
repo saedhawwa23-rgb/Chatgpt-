@@ -108,35 +108,33 @@ The backend suite passes **48/48** tests, including student decision denial, tea
 
 ## 2026-12-04 Session 6 — Contracts & Partnerships and Startup & Business Hub
 
-Session 6 gate: PR #5 remains **OPEN** at head `91753086f768ab6b1962a96cf082ff22ed9b46b3`. The stated base SHA `3fdea23cc65416428d429f0b069b4bf89ee041ab` is an ancestor of this head. The Session 5 foundation audit—backend 48/48 tests, web/mobile checks, migration 009 CI assertions, and GitHub Actions run `47379201487`—is **Complete (tested)**; no missing foundation was found. Main, PR #4, and live Supabase remain untouched.
+PR #5 remains **OPEN** and unmerged. The System 12 gap-fix implementation is commit [`77169b665b6b4a6ef4bb41beecddfa079234a65c`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/77169b665b6b4a6ef4bb41beecddfa079234a65c) on `feature/gw-innovate-expo-mobile-platform`. GitHub Actions run [`47393042650`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47393042650) passed on that commit. No Session 7 work was started.
 
 ### System status
 
 - System 11 — Contracts & Partnerships: **Complete (tested)**.
 - System 12 — Startup & Business Hub: **Complete (tested)**.
 
-### Part 1 — Contracts & Partnerships (System 11)
+### System 11 — Contracts & Partnerships
 
-- Contract/Partnership entity with title, partner name, start/end dates, and draft → active → completed/terminated status: **Complete (tested)**. Implemented in `backend/src/app.ts` contract routes and migration `010_contracts_startups.sql` (`gw_contract_partnership`).
-- Contract milestones with due dates created alongside contracts: **Complete (tested)**. Implemented by `POST /api/contracts` and `gw_contract_milestone`.
-- Create/approve role enforcement for `first_dean`, `second_leader`, and `finance`: **Complete (tested)**. Covered by `allows only authorized roles to create contracts` in `backend/tests/app.test.ts`.
-- Completion blocked until every milestone is verified: **Complete (tested)**. Covered by `blocks contract completion with open milestones and completes after verification`.
+- Contract/Partnership entity, milestones, and draft → active → completed/terminated workflow: **Complete (tested)**.
+- Contract create/read/status operations for `first_dean`, `second_leader`, and `finance`: **Complete (tested)**. New coverage verifies `second_leader` contract operations and rejects completing a draft contract.
+- Completion blocked until all milestones are verified: **Complete (tested)**.
 
-### Part 2 — Startup & Business Hub (System 12)
+### System 12 — Startup & Business Hub
 
-- Startup entity linked to founder and Innovation Idea with idea → validating → prototype → launched status vocabulary: **Complete (tested)**. Implemented in `backend/src/app.ts`, `types.ts`, and migration `010_contracts_startups.sql` (`gw_startup_business`).
-- Startup creation from an eligible Innovation Idea stage: **Complete (tested)**. Eligibility is configurable in code and explicitly marked `[INSTITUTIONAL CONFIRMATION REQUIRED]`; covered by `creates a startup from an eligible Innovation Idea`.
-- Startup Pitch/Support Request workflow for resources, mentorship, or funding with Hub-admin approval/decline: **Complete (tested)**. Implemented by startup support routes and `gw_startup_support_request`.
-- Commercial agreements and startup guidelines: **UNVERIFIED**. No commercial thresholds or agreements were invented; institutional confirmation remains required.
+- Dedicated PostgreSQL startup persistence with business name, founder, status, timestamps, version, and direct Innovation Idea foreign key: **Complete (tested)**. Migration `011_startup_fixes.sql` backfills legacy records, links `innovation_idea_id` to the actual `gw_domain_case.id`, and preserves backend-only access.
+- Startup lifecycle `idea` → `validating` → `prototype` → `launched`, with sequential transition validation and optimistic version checks: **Complete (tested)**.
+- Eligible-Idea creation and founder ownership checks: **Complete (tested)**. The eligibility policy remains marked `[INSTITUTIONAL CONFIRMATION REQUIRED]`; no approval criteria were invented.
+- Startup Support Request inbox, approve/decline decisions, and audit evidence: **Complete (tested)**. React web and Expo Android both provide Hub-admin inbox controls. Coverage includes both approve and decline.
+- Founder self-decision prevention: **Complete (tested)**. The test user has both founder and Hub-admin roles, reaches the self-approval guard, and asserts the guard response rather than relying on a role-gate denial.
+- Required backend behavior tests: **Complete (tested)**. Backend suite: **57/57 passed** locally and in CI.
+- Startup and contract web/mobile checks: **Complete (tested)**. Web typecheck/build/audit passed; mobile TypeScript/lint/Expo config/contract tests/audit passed.
+- Migration/security verification: **Complete (tested)**. Fresh PostgreSQL CI applied migrations 001–011 and asserted the startup Innovation Idea FK, RLS, and revoked client privileges for the Session 6 tables, including explicit `PUBLIC` ACL checks.
 
-### Part 3 — Backend tests
+GitHub Actions run [`47393042650`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47393042650) passed all jobs: backend tests/typecheck/build/audit; web typecheck/build/audit; mobile TypeScript/lint/Expo config/tests/audit; fresh PostgreSQL migrations/security assertions; Expo prebuild and Android release APK compilation with artifact upload.
 
-All required Session 6 backend behaviors are **Complete (tested)**: 52/52 backend tests pass, including contract milestone blocking, authorized contract creation, startup creation from an Innovation Idea, Hub-admin-only support approval, and founder self-approval denial.
+- Commercial agreements, funding thresholds, partnership rules, and startup guidelines: **UNVERIFIED** — [INSTITUTIONAL CONFIRMATION REQUIRED]; no commercial terms or policy thresholds were invented.
+- Device/emulator runtime: **UNVERIFIED**.
 
-### Part 4 — Web and Mobile
-
-Contracts dashboard with milestone tracking and Startups dashboard with founder/support views: **Complete (tested)**. React web typecheck/build and Expo TypeScript/lint/config/contract tests passed locally and in CI. The web client is implemented in `web/src/main.tsx`; the Expo client is implemented in `android-app/App.tsx`.
-
-### Part 5 — Migration and CI
-
-Migration `010_contracts_startups.sql`, RLS, revoked client grants, and CI assertions: **Complete (tested)**. Reusable GitHub Actions run [`47385309706`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47385309706) passed for commit `91753086f768ab6b1962a96cf082ff22ed9b46b3`. Results: backend tests/typecheck/build/audit — success; web typecheck/build/audit — success; mobile TypeScript/lint/Expo config/audit — success; fresh PostgreSQL migrations and security assertions — success; Expo prebuild and Android release APK compilation — success. A duplicate run, [`47385300991`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47385300991), also passed for the same commit. No live Supabase migration, merge, deployment, or push to `main` occurred.
+No live Supabase migration, merge, deployment, or push to `main` was performed. PR #4 and unrelated branches remain untouched.
