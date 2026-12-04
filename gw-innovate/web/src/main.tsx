@@ -1,13 +1,14 @@
 import React, { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import { AnalyticsDashboard, AnnouncementsFeed, OpportunitiesBoard } from './session7';
 
 type Field = { key: string; label: string; kind: 'text' | 'textarea' | 'number' | 'date' | 'choice'; required: boolean; options?: string[] };
 type System = { id: string; name: string; slug: string; fields: Field[]; status: string; workflowStatus: string; available: boolean };
 type DomainCase = { id: string; caseKey: string; systemSlug: string; title: string; state: 'draft' | 'submitted'; data: Record<string, unknown>; version: number; ownerId: string; createdAt: string; updatedAt: string };
 type CaseEvent = { id: string; eventType: string; fromState?: string; toState?: string; createdAt: string; actorId: string };
 type CaseLink = { id: string; targetSystemSlug: string; targetCaseKey: string; targetTitle: string; relationship: string; createdAt: string };
-type SessionUser = { id: string; name: string; email: string; roles: string[] };
+type SessionUser = { id: string; name: string; email: string; roles: string[]; department?: string };
 type ProcurementStage = 'request' | 'specification' | 'budget-check' | 'approval-3' | 'approval-2' | 'approval-1' | 'tender' | 'evaluation' | 'award' | 'purchase-order' | 'receipt' | 'closure';
 type ProcurementRecord = { id: string; recordKey: string; version: number; title: string; stage: ProcurementStage; amount: number; currency: string; justification: string; progress: { current: ProcurementStage; currentLabel: string; completed: number; total: number; stages: { stage: ProcurementStage; label: string; status: string }[] }; [key: string]: unknown };
 type ApiRecord = { recordKey: string; payload: Record<string, unknown>; version: number; id: string };
@@ -137,6 +138,7 @@ function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [systems, setSystems] = useState<System[]>([]);
   const [active, setActive] = useState<System | null>(null);
+  const [section, setSection] = useState<'systems' | 'opportunities' | 'announcements' | 'analytics'>('systems');
   const [cases, setCases] = useState<DomainCase[]>([]);
   const [selected, setSelected] = useState<DomainCase | null>(null);
   const [events, setEvents] = useState<CaseEvent[]>([]);
@@ -154,7 +156,7 @@ function App() {
   const availableCount = useMemo(() => systems.filter(system => system.available).length, [systems]);
 
   function signedIn(nextToken: string, nextUser: SessionUser) { localStorage.setItem(TOKEN_KEY, nextToken); setToken(nextToken); setUser(nextUser); }
-  function signOut() { localStorage.removeItem(TOKEN_KEY); setToken(null); setUser(null); setSystems([]); setActive(null); setCases([]); setSelected(null); setEvents([]); setCaseLinks([]); setNotice(''); setError(''); }
+  function signOut() { localStorage.removeItem(TOKEN_KEY); setToken(null); setUser(null); setSystems([]); setActive(null); setSection('systems'); setCases([]); setSelected(null); setEvents([]); setCaseLinks([]); setNotice(''); setError(''); }
   function resetForm() { setSelected(null); setEvents([]); setCaseLinks([]); setEditing(false); setTitle(''); setValues({}); setTargetCaseKey(''); }
   function setField(key: string, value: string) { setValues(current => ({ ...current, [key]: value })); }
 
@@ -174,6 +176,10 @@ function App() {
   }, [token, user]);
 
   async function chooseSystem(system: System) {
+    const session7Sections: Record<string, 'opportunities' | 'announcements' | 'analytics'> = { 'industry-opportunities': 'opportunities', 'communication-reporting': 'announcements', 'analytics-transparency': 'analytics' };
+    const session7Section = session7Sections[system.slug];
+    if (session7Section) { setActive(null); setSection(session7Section); setError(''); setNotice(''); return; }
+    setSection('systems');
     setActive(system); setSelected(null); setEvents([]); setCaseLinks([]); setEditing(false); setTitle(''); setValues({}); setTargetCaseKey(''); setError(''); setNotice('');
     if (!token || !system.available) return;
     setLoading(true);
@@ -249,7 +255,8 @@ function App() {
     <section className="intro"><div><p className="eyebrow">INSTITUTIONAL WORKSPACE</p><h1>Innovation, projects and opportunity.</h1><p className="intro-copy">Create and track records in systems your account is permitted to use. Approval rules and institutional authorities are not inferred by this interface.</p></div><div className="summary-box"><strong>{systems.length || '—'}</strong><span>official systems</span><small>{availableCount} available to this account</small></div></section>
     {error && <div className="notice error" role="alert">{error}<button aria-label="Dismiss" onClick={() => setError('')}>×</button></div>}
     {notice && <div className="notice success" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
-    <section className="workspace">
+    <nav className="session7-shortcuts" aria-label="Session 7 workspaces"><button className={section === 'systems' ? 'selected' : ''} onClick={() => { setSection('systems'); setActive(null); }}>Systems</button><button className={section === 'opportunities' ? 'selected' : ''} onClick={() => { setSection('opportunities'); setActive(null); }}>Opportunities</button><button className={section === 'announcements' ? 'selected' : ''} onClick={() => { setSection('announcements'); setActive(null); }}>Announcements</button>{user.roles.some(role => ['admin', 'first_dean', 'second_leader', 'third_dean'].includes(role)) && <button className={section === 'analytics' ? 'selected' : ''} onClick={() => { setSection('analytics'); setActive(null); }}>Analytics</button>}</nav>
+    <section className={`workspace ${section !== 'systems' ? 'tools-hidden' : ''}`}>
       <aside className="system-panel"><div className="panel-heading"><div><p className="eyebrow">PORTFOLIO</p><h2>Systems</h2></div>{loading && <span className="spinner-label">Loading</span>}</div><nav className="system-list" aria-label="Official GW systems">{systems.map((system, index) => <button key={system.slug} className={`system-item ${active?.slug === system.slug ? 'selected' : ''}`} disabled={!system.available} onClick={() => void chooseSystem(system)}><span className="system-index">{String(index + 1).padStart(2, '0')}</span><span className="system-label">{system.name}<small>{system.available ? 'Domain intake available' : 'Access not assigned'}</small></span><span className={`access-dot ${system.available ? 'granted' : ''}`} /></button>)}</nav></aside>
       <section className="case-panel" aria-live="polite">{!active ? <div className="empty-state"><div className="empty-icon">15</div><p className="eyebrow">EVIDENCE-FIRST SYSTEMS</p><h2>Select an available system</h2><p>System names are official. Counts and case records are loaded from the authenticated backend; no sample institutional records are seeded here.</p></div> : active.slug === 'procurement-management' ? <><ProcurementWorkspace token={token} user={user} onBack={() => { setActive(null); resetForm(); }} /><SupplierIntelligencePanel token={token} /></> : active.slug === 'research-laboratories' ? <LaboratoryWorkspace token={token} onBack={() => { setActive(null); resetForm(); }} /> : active.slug === 'student-teacher-network' ? <><MentorshipInbox token={token} /><button className="text-button" onClick={() => { setActive(null); resetForm(); }}>← All systems</button></> : active.slug === 'contracts-partnerships' ? <><ContractsDashboard token={token} /><button className="text-button" onClick={() => { setActive(null); resetForm(); }}>← All systems</button></> : active.slug === 'startup-business-hub' ? <><StartupsDashboard token={token} userId={user?.id ?? ''} roles={user?.roles ?? []} /><button className="text-button" onClick={() => { setActive(null); resetForm(); }}>← All systems</button></> : <>
         {(active.slug === 'project-accountability' || active.slug === 'project-resource-management') && <MaterialRequestPanel token={token} />}<div className="case-heading"><div><p className="eyebrow">{active.name}</p><h2>Domain records</h2><p className="muted">Persistent case intake · advanced decisions require approved configuration.</p></div><span className="status-chip">PARTIALLY IMPLEMENTED</span></div>
@@ -270,6 +277,9 @@ function App() {
         </div>
       </>}</section>
     </section>
+    {section === 'opportunities' && <div className="session7-panel"><OpportunitiesBoard token={token} user={user} onBack={() => setSection('systems')} /></div>}
+    {section === 'announcements' && <div className="session7-panel"><AnnouncementsFeed token={token} user={user} onBack={() => setSection('systems')} /></div>}
+    {section === 'analytics' && <div className="session7-panel"><AnalyticsDashboard token={token} user={user} onBack={() => setSection('systems')} /></div>}
     <footer><span>GW INNOVATE · Evidence-first institutional workspace</span><span>API-connected · no seeded institutional data</span></footer>
   </main>;
 }

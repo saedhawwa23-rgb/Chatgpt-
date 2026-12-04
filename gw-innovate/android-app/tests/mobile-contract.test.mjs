@@ -32,3 +32,13 @@ test('mobile Startup Hub exposes sequential lifecycle and Hub-admin support deci
     assert.ok(app.includes(label), `expected mobile Startup Hub control: ${label}`);
   }
 });
+
+test('mobile app exposes Session 7 navigation and dedicated feature panels', async () => {
+  const session7 = await readFile(new URL('../Session7Mobile.tsx', import.meta.url), 'utf8');
+  for (const label of ['opportunities', 'announcements', 'analytics', 'Session7Mobile']) assert.match(app, new RegExp(label, 'i'));
+  for (const endpoint of ['/opportunities', '/opportunities/applications', '/announcements', '/analytics/summary', '/analytics/system-health']) {
+    assert.ok(session7.includes(endpoint), `expected authenticated Session 7 endpoint: ${endpoint}`);
+  }
+  for (const status of ['under_review', 'accepted', 'rejected']) assert.ok(session7.includes(status), `expected application status ${status}`);
+  assert.match(session7, /\[INSTITUTIONAL CONFIRMATION REQUIRED\]/);
+});
