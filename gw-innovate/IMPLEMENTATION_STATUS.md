@@ -95,3 +95,13 @@ Migration `008_supplier_lab_intelligence.sql` adds backend-only PostgreSQL table
 The backend suite passes **44/44** tests, including student supplier-verification denial, unverified-supplier award rejection, equipment double-booking rejection, and the full book → use → testing-record flow. Backend typecheck/build, web typecheck/build, Expo TypeScript/lint/config, and mobile contract tests pass locally. CI was updated to apply and assert migration 008. The web and Expo clients expose Supplier Directory and Market Prices in Procurement and Laboratory Equipment Booking calendar/inventory views for Research & Laboratories.
 
 GitHub Actions execution against the pushed commit remains the final verification step; no live Supabase testing, merge, or deployment is claimed by this status entry.
+
+## 2026-12-04 Session 5 — Student & Teacher Network and Project Resource Management
+
+Student & Teacher Network and Project Resource Management are **Complete (tested)** on this feature branch. The backend now provides a profile directory with skills, department, and expertise; student-to-teacher mentorship requests tied to Innovation Ideas; teacher-only accept/decline decisions; accepted mentor linkage; audited request, acceptance, decline, and linkage events; project-owner material requests; supervisor approval; and automatic Procurement Request generation with Pending → Approved → Linked to Procurement status tracking.
+
+Server-side authorization prevents students from deciding mentorship requests or approving their own material requests. Only the requested teacher may decide a mentorship request, and only `second_leader` or `third_dean` may approve material requests. PostgreSQL migration `009_network_resources.sql` adds network profiles, mentorship requests, and material requests with RLS and revoked client grants. CI applies migrations 001–009 and asserts the new tables have RLS.
+
+The React web client now exposes a Mentorship Inbox with accept/decline controls and a Project Dashboard Material Requests form/status list. The Expo Android client exposes the same Mentorship Inbox and Material Request workflow with authenticated API calls. No live Supabase data or migration was used for local testing.
+
+The backend suite passes **48/48** tests, including student decision denial, teacher decline, student material-approval denial, and supervisor approval generating a Procurement Request. Backend typecheck/build, web typecheck/build, Expo TypeScript/lint/config, mobile contract tests, and `git diff --check` pass locally. GitHub Actions fresh-PostgreSQL migration/security checks and Android compilation remain the final remote verification.
