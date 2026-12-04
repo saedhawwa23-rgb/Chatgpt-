@@ -108,7 +108,7 @@ The backend suite passes **48/48** tests, including student decision denial, tea
 
 ## 2026-12-04 Session 6 — Contracts & Partnerships and Startup & Business Hub
 
-PR #5 remains **OPEN** and unmerged. The System 12 gap-fix implementation is commit [`77169b665b6b4a6ef4bb41beecddfa079234a65c`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/77169b665b6b4a6ef4bb41beecddfa079234a65c) on `feature/gw-innovate-expo-mobile-platform`. GitHub Actions run [`47393042650`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47393042650) passed on that commit. No Session 7 work was started.
+PR #5 remains **OPEN** and unmerged. The System 12 gap-fix implementation is commit [`77169b665b6b4a6ef4bb41beecddfa079234a65c`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/77169b665b6b4a6ef4bb41beecddfa079234a65c) on `feature/gw-innovate-expo-mobile-platform`. GitHub Actions run [`47393042650`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47393042650) passed on that commit. Session 7 implementation and verification follow below.
 
 ### System status
 
@@ -138,3 +138,34 @@ GitHub Actions run [`47393042650`](https://github.com/saedhawwa23-rgb/Chatgpt-/a
 - Device/emulator runtime: **UNVERIFIED**.
 
 No live Supabase migration, merge, deployment, or push to `main` was performed. PR #4 and unrelated branches remain untouched.
+
+## 2026-12-04 Session 7 — Industry & Opportunities, Communication & Reporting, Analytics & Transparency
+
+Session 7 is implemented on `feature/gw-innovate-expo-mobile-platform` in backend commit [`e8313e7`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/e8313e7a4898a20075238f3c026225d28b2d8588), frontend commit [`bb5392c`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/bb5392c73e32747d23c567e24c22b50376dcd2d2), and CI commit [`3741450`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/3741450424160d7d4370e4881c330059a9e22deb). Reusable GitHub Actions run [`47405941071`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47405941071) passed for tested head `3741450424160d7d4370e4881c330059a9e22deb`.
+
+### System status
+
+- System 13 — Industry & Opportunities: **Complete (tested)**.
+- System 14 — Communication & Reporting: **Complete (tested)**.
+- System 15 — Analytics & Transparency: **Complete (tested)**.
+
+### Implemented scope
+
+- **System 13:** PostgreSQL-backed opportunities include title, category, description, deadline, and poster. Only `second_leader` or `teacher` can post; students can apply; application states progress through `applied` → `under_review` → `accepted` or `rejected`. Opportunity creation, application creation, and status changes write audit evidence; application activity generates in-app alerts. React web and Expo Android expose the Opportunities Board. No eligibility criteria or deadline-based disqualification were invented.
+- **System 14:** In-app notifications are persisted and exposed through the authenticated API. `first_dean` and `second_leader` can post institution-wide or department-targeted announcements; recipients receive in-app alerts. Authenticated report endpoints summarize a project, procurement request, or startup. React web and Expo Android expose announcement feeds; report generation is available through the backend API.
+- **System 15:** PostgreSQL analytics query persisted project, procurement, budget-request, and startup rows. Approved budgets are returned as amount and count grouped by currency for the current UTC month. System Health returns one row for each of the 15 canonical system slugs and counts mapped persisted sources, including domain cases, legacy records, and applicable dedicated Session tables. No dashboard values are hard-coded. Metric definitions and the scope/deduplication of mapped system records remain subject to institutional confirmation.
+- Migration `012_opportunities_communications_analytics.sql` adds department metadata and the opportunity, application, and announcement tables, with constraints, indexes, RLS, and revoked client privileges. No live Supabase migration or credentials were used.
+
+### Tests and CI evidence
+
+- Backend: **Complete (tested)** — `npm test` passed **60/60**; `npm run typecheck` and `npm run build` passed. The new API tests cover student posting denial, student application and audited sequential status changes, announcement role/audience authorization, report generation, and exact analytics/System Health counts from inserted fixtures.
+- Web: **Complete (tested)** — `npm run typecheck`, `npm run build`, and `npm audit --audit-level=high` passed.
+- Expo Android: **Complete (tested)** — `npx tsc --noEmit`, `npx expo lint`, `npx expo config --type public`, `npm test` (**6/6**), and `npm audit --audit-level=high` passed.
+- GitHub Actions run `47405941071`, tested against `3741450424160d7d4370e4881c330059a9e22deb`: Backend tests/typecheck/build/audit — **success**; Web typecheck/build/audit — **success**; Mobile TypeScript/lint/Expo config/tests/audit — **success**; fresh PostgreSQL migrations/security assertions and authenticated analytics integration — **success**; Expo prebuild, Android release APK compilation, and artifact upload — **success**. CI applied migrations 001–012 and verified inserted-record analytics plus exact mapped counts for all 15 systems.
+
+### Institutional confirmations and boundaries
+
+- Opportunity eligibility, application closing/cutoff policy, and whether any opportunity types need additional review steps: **UNVERIFIED** — [INSTITUTIONAL CONFIRMATION REQUIRED]. Deadlines are displayed; eligibility is not inferred from dates.
+- The provisional definition of pending procurement (all records whose stage is not `closure`), active-startup lifecycle states (`idea`, `validating`, `prototype`, `launched`), approved-budget month/time field and currency grouping, and which source tables/history should count toward each System Health total: **UNVERIFIED** — [INSTITUTIONAL CONFIRMATION REQUIRED].
+- Department names/roster ownership and notification retention/delivery policy require confirmation. Current notifications are in-app; email and push delivery are not claimed.
+- Device/emulator runtime, production deployment, and live Supabase migration: **UNVERIFIED**. None was attempted; no live Supabase credentials were used. PR #4, `main`, and unrelated branches were not modified.
