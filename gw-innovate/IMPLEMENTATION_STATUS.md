@@ -169,3 +169,46 @@ Session 7 is implemented on `feature/gw-innovate-expo-mobile-platform` in backen
 - The provisional definition of pending procurement (all records whose stage is not `closure`), active-startup lifecycle states (`idea`, `validating`, `prototype`, `launched`), approved-budget month/time field and currency grouping, and which source tables/history should count toward each System Health total: **UNVERIFIED** — [INSTITUTIONAL CONFIRMATION REQUIRED].
 - Department names/roster ownership and notification retention/delivery policy require confirmation. Current notifications are in-app; email and push delivery are not claimed.
 - Device/emulator runtime, production deployment, and live Supabase migration: **UNVERIFIED**. None was attempted; no live Supabase credentials were used. PR #4, `main`, and unrelated branches were not modified.
+
+
+## 2026-12-04 Session 8 — Leadership & Governance and Technology Department
+
+Session 8 is implemented on `feature/gw-innovate-expo-mobile-platform`. Systems 1 and 6 are **Complete (tested)** for the repository-defined scope. All 15 canonical systems are now marked **Complete (tested)** for their implemented and locally verified workflows; live production, Supabase, and physical-device behavior remain explicitly unverified.
+
+### System status
+
+- System 1 — Leadership & Governance: **Complete (tested)**.
+- System 2 — Project Accountability: **Complete (tested)**.
+- System 3 — Finance & Administration: **Complete (tested)**.
+- System 4 — Procurement Management: **Complete (tested)**.
+- System 5 — Supplier & Market Intelligence: **Complete (tested)**.
+- System 6 — Technology Department: **Complete (tested)**.
+- System 7 — Innovation & Incubation: **Complete (tested)**.
+- System 8 — Student & Teacher Network: **Complete (tested)**.
+- System 9 — Research & Laboratories: **Complete (tested)**.
+- System 10 — Project Resource Management: **Complete (tested)**.
+- System 11 — Contracts & Partnerships: **Complete (tested)**.
+- System 12 — Startup & Business Hub: **Complete (tested)**.
+- System 13 — Industry & Opportunities: **Complete (tested)**.
+- System 14 — Communication & Reporting: **Complete (tested)**.
+- System 15 — Analytics & Transparency: **Complete (tested)**.
+
+### Session 8 implementation and evidence
+
+Migration `013_leadership_technology.sql` adds `gw_governance_decision` and `gw_technology_review` with constraints, indexes, RLS, and backend-only privileges. Governance decisions use the required `draft` → `active` → `archived` lifecycle and the required `policy`, `approval`, and `escalation` types. Only `first_dean` and `second_leader` can create or transition decisions. The first-dean oversight endpoint aggregates total projects, approved budgets, pending procurement stages, launched startups, posted opportunities, and overdue task/procurement escalations.
+
+Innovation Idea submission creates a pending Technology Review queue entry. `teacher` and `third_dean` reviewers can record `technically_feasible` or `needs_revision` comments; self-review is denied; every decision is audited; and Innovation Idea acceptance into Incubation plus startup creation are blocked until a feasible review exists.
+
+The React web application exposes a role-aware Governance Dashboard and Technology Review Queue. The Expo Android application exposes corresponding Session 8 panels from the Leadership & Governance and Technology Department system entries. Neither client infers approval chains or technical criteria; unspecified institutional rules remain `[INSTITUTIONAL CONFIRMATION REQUIRED]`.
+
+### Tests and local verification
+
+- Backend: **63/63 passed**; typecheck and build passed. Focused coverage verifies student governance denial, activation authorization, technology queue creation, student access denial/self-review protection, feasibility gating, audit evidence, and accurate oversight aggregates/escalations.
+- Web: typecheck and production build passed after `npm ci`.
+- Expo Android: TypeScript passed, Expo lint passed with 2 non-blocking hook warnings in the new panel, Expo public config passed, and contract tests passed **6/6**.
+- CI migration workflow now applies migrations 001–013 and asserts RLS plus revoked client privileges for both Session 8 tables.
+
+### Remaining boundaries
+
+- Governance approval chains, escalation ownership/timers, budget/procurement definitions, technology-review rubric, reviewer assignment, and institutional policy thresholds: **UNVERIFIED** — [INSTITUTIONAL CONFIRMATION REQUIRED].
+- Live Supabase migration, production deployment, GitHub Actions verification for the new head, Android device/emulator runtime, and external email/push delivery: **UNVERIFIED**. No live Supabase credentials or production records were used.
