@@ -85,3 +85,13 @@ The backend suite passes **41/41** tests. Session 3 coverage proves that student
 Institution-confirmed financial thresholds, named approvers, external accounting/ERP integrations, escalation timers, notification delivery outside the in-app channel, and device/runtime behavior remain explicit institutional or environment boundaries.
 
 Session 3 CI evidence: GitHub Actions run [`47363711745`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47363711745) passed for commit [`9519e45`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/9519e455fa2ccdbac2990dfdc84ce5b571d6e2d7). Backend tests/build/audit, web build/audit, mobile tests/lint/config/audit, fresh PostgreSQL migrations 001–007 with security assertions, and Android release compilation all passed.
+
+## 2026-12-04 Session 4 — Supplier Intelligence and Research & Laboratories
+
+Supplier & Market Intelligence and Research & Laboratories are **Complete (tested)** on this feature branch. The backend now provides audited Supplier Directory, supplier verification, Market Price tracking, tender/evaluation supplier quote lookup, laboratory equipment inventory, date-range booking, equipment use, and Testing Record APIs. Supplier verification is server-restricted to `procurement`, `finance`, and `second_leader`; explicitly selected suppliers must be verified before procurement award. Laboratory bookings reject overlapping active reservations, and testing records are accepted only after a booking is marked in use.
+
+Migration `008_supplier_lab_intelligence.sql` adds backend-only PostgreSQL tables for suppliers, prices, laboratory equipment, bookings, and testing records, including RLS, revoked client grants, and a PostgreSQL exclusion constraint preventing active double-booking. The API uses the existing trusted repository path and in-memory test repository; no live Supabase data or migration was used for local testing.
+
+The backend suite passes **44/44** tests, including student supplier-verification denial, unverified-supplier award rejection, equipment double-booking rejection, and the full book → use → testing-record flow. Backend typecheck/build, web typecheck/build, Expo TypeScript/lint/config, and mobile contract tests pass locally. CI was updated to apply and assert migration 008. The web and Expo clients expose Supplier Directory and Market Prices in Procurement and Laboratory Equipment Booking calendar/inventory views for Research & Laboratories.
+
+GitHub Actions execution against the pushed commit remains the final verification step; no live Supabase testing, merge, or deployment is claimed by this status entry.
