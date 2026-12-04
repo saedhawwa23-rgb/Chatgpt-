@@ -105,3 +105,33 @@ Server-side authorization prevents students from deciding mentorship requests or
 The React web client now exposes a Mentorship Inbox with accept/decline controls and a Project Dashboard Material Requests form/status list. The Expo Android client exposes the same Mentorship Inbox and Material Request workflow with authenticated API calls. No live Supabase data or migration was used for local testing.
 
 The backend suite passes **48/48** tests, including student decision denial, teacher decline, student material-approval denial, and supervisor approval generating a Procurement Request. Backend typecheck/build, web typecheck/build, Expo TypeScript/lint/config, mobile contract tests, and `git diff --check` pass locally. GitHub Actions fresh-PostgreSQL migration/security checks and Android compilation remain the final remote verification.
+
+## 2026-12-04 Session 6 — Contracts & Partnerships and Startup & Business Hub
+
+Session 6 gate: PR #5 remains **OPEN** at `3fdea23cc65416428d429f0b069b4bf89ee041ab`; that SHA is an ancestor of the current PR head. Session 5 foundation audit: backend 48/48 tests, web/mobile checks, migration 009 CI assertions, and GitHub Actions run `47379201487` are **Complete (tested)**; no missing foundation was found. Main, PR #4, and live Supabase remain untouched.
+
+### Part 1 — Contracts & Partnerships (System 11)
+
+- Contract/Partnership entity with title, partner name, start/end dates, and draft → active → completed/terminated status: **Complete (tested)**. Implemented in `backend/src/app.ts` contract routes and migration `010_contracts_startups.sql` (`gw_contract_partnership`).
+- Contract milestones with due dates created alongside contracts: **Complete (tested)**. Implemented by `POST /api/contracts` and `gw_contract_milestone`.
+- Create/approve role enforcement for `first_dean`, `second_leader`, and `finance`: **Complete (tested)**. Covered by `allows only authorized roles to create contracts` in `backend/tests/app.test.ts`.
+- Completion blocked until every milestone is verified: **Complete (tested)**. Covered by `blocks contract completion with open milestones and completes after verification`.
+
+### Part 2 — Startup & Business Hub (System 12)
+
+- Startup entity linked to founder and Innovation Idea with idea → validating → prototype → launched status vocabulary: **Complete (tested)**. Implemented in `backend/src/app.ts`, `types.ts`, and migration `010_contracts_startups.sql` (`gw_startup_business`).
+- Startup creation from an eligible Innovation Idea stage: **Complete (tested)**. Eligibility is configurable in code and explicitly marked `[INSTITUTIONAL CONFIRMATION REQUIRED]`; covered by `creates a startup from an eligible Innovation Idea`.
+- Startup Pitch/Support Request workflow for resources, mentorship, or funding with Hub-admin approval/decline: **Complete (tested)**. Implemented by startup support routes and `gw_startup_support_request`.
+- Commercial agreements and startup guidelines: **UNVERIFIED**. No commercial thresholds or agreements were invented; institutional confirmation remains required.
+
+### Part 3 — Backend tests
+
+All required Session 6 backend behaviors are **Complete (tested)**: 52/52 backend tests pass, including contract milestone blocking, authorized contract creation, startup creation from an Innovation Idea, Hub-admin-only support approval, and founder self-approval denial.
+
+### Part 4 — Web and Mobile
+
+Contracts dashboard with milestone tracking and Startups dashboard with founder/support views are **Complete (tested)** locally. React web typecheck/build and Expo TypeScript/lint/config/contract tests pass. The web client is implemented in `web/src/main.tsx`; the Expo client is implemented in `android-app/App.tsx`.
+
+### Part 5 — Migration and CI
+
+Migration `010_contracts_startups.sql`, RLS, revoked client grants, and CI assertions are implemented: **Partial** pending the remote reusable CI run. The local backend suite, web/mobile checks, and `git diff --check` pass; fresh PostgreSQL migration execution and Android release compilation remain remote gates.
