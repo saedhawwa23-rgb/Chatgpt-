@@ -5,9 +5,11 @@ import { domainSystemDefinitions } from '../src/types.js';
 
 const migrationPath = fileURLToPath(new URL('../../db/006_domain_cases.sql', import.meta.url));
 const workflowMigrationPath = fileURLToPath(new URL('../../db/007_domain_workflow_configuration.sql', import.meta.url));
+const startupMigrationPath = fileURLToPath(new URL('../../db/011_startup_fixes.sql', import.meta.url));
 const repositoryPath = fileURLToPath(new URL('../src/repository.ts', import.meta.url));
 const migration = readFileSync(migrationPath, 'utf8');
 const workflowMigration = readFileSync(workflowMigrationPath, 'utf8');
+const startupMigration = readFileSync(startupMigrationPath, 'utf8');
 const repository = readFileSync(repositoryPath, 'utf8');
 
 describe('domain migration security and integration intent', () => {
@@ -43,5 +45,13 @@ describe('domain migration security and integration intent', () => {
     expect(workflowMigration).toContain('gw_domain_case_assignment_due_idx');
     expect(workflowMigration).toContain('ALTER TABLE public.gw_domain_document ENABLE ROW LEVEL SECURITY');
     expect(workflowMigration).toContain('FROM PUBLIC, anon, authenticated, service_role');
+  });
+  it('stores startups with a direct Innovation Idea foreign key and backend-only table grants', () => {
+    expect(startupMigration).toContain('innovation_idea_id uuid');
+    expect(startupMigration).toContain('REFERENCES public.gw_domain_case(id) ON DELETE RESTRICT');
+    expect(startupMigration).toContain("idea.system_slug = 'innovation-incubation'");
+    expect(startupMigration).toContain('FROM PUBLIC, anon, authenticated, service_role');
+    expect(repository).toContain('async createStartup');
+    expect(repository).toContain('async transitionStartup');
   });
 });

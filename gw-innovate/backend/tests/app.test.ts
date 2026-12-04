@@ -15,7 +15,8 @@ const people: Person[] = [
   { id: 'p-finance', email: 'finance@gw.test', name: 'Finance Officer', passwordHash: '', roles: ['finance'], approvalLevel: 0, active: true },
   { id: 'p-teacher', email: 'teacher@gw.test', name: 'Teacher', passwordHash: '', roles: ['teacher'], approvalLevel: 0, active: true },
   { id: 'p-student', email: 'student@gw.test', name: 'Student', passwordHash: '', roles: ['student'], approvalLevel: 0, active: true },
-  { id: 'p-admin', email: 'admin@gw.test', name: 'Test Administrator', passwordHash: '', roles: ['admin'], approvalLevel: 0, active: true }
+  { id: 'p-admin', email: 'admin@gw.test', name: 'Test Administrator', passwordHash: '', roles: ['admin'], approvalLevel: 0, active: true },
+  { id: 'p-hub-founder', email: 'hub-founder@gw.test', name: 'Hub Admin Founder', passwordHash: '', roles: ['student', 'second_leader'], approvalLevel: 2, active: true }
 ];
 async function token(email: string) { const login = await request(app).post('/auth/login').send({ email, password: 'password-123' }); return login.body.accessToken as string; }
 function dataFor(system: typeof domainSystemDefinitions[number]) { return Object.fromEntries(system.fields.filter(field => field.required).map(field => [field.key, field.kind === 'number' ? 12 : field.kind === 'choice' ? field.options![0] : field.kind === 'date' ? '2026-12-31' : `Test ${field.label}`])); }
@@ -64,7 +65,69 @@ describe('GW INNOVATE authenticated institutional API', () => {
   it('blocks contract completion with open milestones and completes after verification', async () => { const finance = await token('finance@gw.test'); const created = await request(app).post('/api/contracts').set('authorization', `Bearer ${finance}`).send({ key: 'contract-001', title: 'Solar Partner Agreement', partnerName: 'Solar Labs', startDate: '2026-12-01', endDate: '2027-12-01', milestones: [{ key: 'deliverable-1', title: 'Deliver prototype units', dueDate: '2027-03-01' }] }); expect(created.status).toBe(201); const activated = await request(app).patch('/api/contracts/contract-001/status').set('authorization', `Bearer ${finance}`).send({ status: 'active' }); expect(activated.status).toBe(200); const blocked = await request(app).patch('/api/contracts/contract-001/status').set('authorization', `Bearer ${finance}`).send({ status: 'completed' }); expect(blocked.status).toBe(409); expect(blocked.body.error).toMatch(/milestones/i); const verified = await request(app).patch('/api/contracts/contract-001/milestones/deliverable-1/verify').set('authorization', `Bearer ${finance}`).send({}); expect(verified.status).toBe(200); const completed = await request(app).patch('/api/contracts/contract-001/status').set('authorization', `Bearer ${finance}`).send({ status: 'completed' }); expect(completed.status).toBe(200); expect(completed.body.contract.payload.status).toBe('completed'); expect(repo.audits.some(audit => audit.action === 'contract-milestone-verified')).toBe(true); });
   it('allows only authorized roles to create contracts', async () => { const student = await token('student@gw.test'); const denied = await request(app).post('/api/contracts').set('authorization', `Bearer ${student}`).send({ key: 'contract-denied', title: 'Denied Contract', partnerName: 'Partner', startDate: '2026-12-01', endDate: '2027-01-01', milestones: [{ key: 'm01', title: 'Deliver', dueDate: '2026-12-20' }] }); expect(denied.status).toBe(403); const first = await token('first@gw.test'); const allowed = await request(app).post('/api/contracts').set('authorization', `Bearer ${first}`).send({ key: 'contract-authorized', title: 'Authorized Contract', partnerName: 'Partner', startDate: '2026-12-01', endDate: '2027-01-01', milestones: [{ key: 'm01', title: 'Deliver', dueDate: '2026-12-20' }] }); expect(allowed.status).toBe(201); });
   it('creates a startup from an eligible Innovation Idea', async () => { const student = await token('student@gw.test'); const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', `Bearer ${student}`).send({ title: 'Startup-ready idea', data: { problem: 'Water waste', proposedSolution: 'Smart irrigation', lifecycleStage: 'Prototype Development' } }); expect(idea.status).toBe(201); const startup = await request(app).post('/api/startups').set('authorization', `Bearer ${student}`).send({ key: 'startup-001', businessName: 'Aqua Sense', innovationIdeaKey: idea.body.case.caseKey }); expect(startup.status).toBe(201); expect(startup.body.startup.payload.founderId).toBe('p-student'); expect(startup.body.startup.payload.status).toBe('idea'); expect(repo.audits.some(audit => audit.action === 'startup-created-from-innovation-idea')).toBe(true); });
-  it('restricts Startup Support approval to Hub admins and prevents founder self-approval', async () => { const student = await token('student@gw.test'); const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', `Bearer ${student}`).send({ title: 'Support-ready idea', data: { problem: 'Waste', proposedSolution: 'Recycling service', lifecycleStage: 'Pilot' } }); const startup = await request(app).post('/api/startups').set('authorization', `Bearer ${student}`).send({ key: 'startup-002', businessName: 'Renew Loop', innovationIdeaKey: idea.body.case.caseKey }); const support = await request(app).post('/api/startups/startup-002/support-requests').set('authorization', `Bearer ${student}`).send({ key: 'support-001', supportType: 'funding', amount: 1000, description: 'Prototype materials and mentorship support' }); expect(support.status).toBe(201); const studentDecision = await request(app).patch('/api/startup-support-requests/support-001/decision').set('authorization', `Bearer ${student}`).send({ decision: 'approved' }); expect(studentDecision.status).toBe(403); const admin = await token('second@gw.test'); const approved = await request(app).patch('/api/startup-support-requests/support-001/decision').set('authorization', `Bearer ${admin}`).send({ decision: 'approved', reason: 'Hub review approved' }); expect(approved.status).toBe(200); expect(approved.body.request.payload.status).toBe('approved'); });
+  it('restricts Startup Support decisions to Hub admins', async () => { const student = await token('student@gw.test'); const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', `Bearer ${student}`).send({ title: 'Support-ready idea', data: { problem: 'Waste', proposedSolution: 'Recycling service', lifecycleStage: 'Pilot' } }); const startup = await request(app).post('/api/startups').set('authorization', `Bearer ${student}`).send({ key: 'startup-002', businessName: 'Renew Loop', innovationIdeaKey: idea.body.case.caseKey }); const support = await request(app).post('/api/startups/startup-002/support-requests').set('authorization', `Bearer ${student}`).send({ key: 'support-001', supportType: 'funding', amount: 1000, description: 'Prototype materials and mentorship support' }); expect(support.status).toBe(201); const studentDecision = await request(app).patch('/api/startup-support-requests/support-001/decision').set('authorization', `Bearer ${student}`).send({ decision: 'approved' }); expect(studentDecision.status).toBe(403); const admin = await token('second@gw.test'); const approved = await request(app).patch('/api/startup-support-requests/support-001/decision').set('authorization', `Bearer ${admin}`).send({ decision: 'approved', reason: 'Hub review approved' }); expect(approved.status).toBe(200); expect(approved.body.request.payload.status).toBe('approved'); });
+
+  it('persists startups against the Innovation Idea and permits only sequential version-safe lifecycle transitions', async () => {
+    const student = `Bearer ${await token('student@gw.test')}`;
+    const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', student).send({ title: 'Startup lifecycle idea', data: { problem: 'Water waste', proposedSolution: 'Smart irrigation', lifecycleStage: 'Prototype Development' } });
+    const created = await request(app).post('/api/startups').set('authorization', student).send({ key: 'startup-lifecycle', businessName: 'Aqua Lifecycle', innovationIdeaKey: idea.body.case.caseKey });
+    expect(created.status).toBe(201); expect(created.body.startup.payload.innovationIdeaId).toBe(idea.body.case.id);
+    const skipped = await request(app).patch('/api/startups/startup-lifecycle/status').set('authorization', student).send({ status: 'prototype', expectedVersion: 1 });
+    expect(skipped.status).toBe(409); expect(skipped.body.error).toMatch(/Invalid startup transition/);
+    const validating = await request(app).patch('/api/startups/startup-lifecycle/status').set('authorization', student).send({ status: 'validating', expectedVersion: 1 });
+    expect(validating.status).toBe(200); expect(validating.body.startup.payload.status).toBe('validating');
+    const stale = await request(app).patch('/api/startups/startup-lifecycle/status').set('authorization', student).send({ status: 'prototype', expectedVersion: 1 });
+    expect(stale.status).toBe(409);
+    const prototype = await request(app).patch('/api/startups/startup-lifecycle/status').set('authorization', student).send({ status: 'prototype', expectedVersion: 2 });
+    expect(prototype.status).toBe(200);
+    const launched = await request(app).patch('/api/startups/startup-lifecycle/status').set('authorization', student).send({ status: 'launched', expectedVersion: 3 });
+    expect(launched.status).toBe(200); expect(launched.body.startup.version).toBe(4);
+    expect((await repo.getStartup('startup-lifecycle'))?.payload.innovationIdeaId).toBe(idea.body.case.id);
+  });
+
+  it('exposes a Hub-admin-only pending support inbox and supports approved and declined decisions', async () => {
+    const student = `Bearer ${await token('student@gw.test')}`;
+    const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', student).send({ title: 'Decision inbox idea', data: { problem: 'Food waste', proposedSolution: 'Reuse network', lifecycleStage: 'Pilot' } });
+    const startup = await request(app).post('/api/startups').set('authorization', student).send({ key: 'startup-inbox', businessName: 'Reuse Network', innovationIdeaKey: idea.body.case.caseKey });
+    expect(startup.status).toBe(201);
+    for (const key of ['support-inbox-approve', 'support-inbox-decline']) {
+      const created = await request(app).post('/api/startups/startup-inbox/support-requests').set('authorization', student).send({ key, supportType: 'resources', description: 'Access to a supervised prototype workspace' });
+      expect(created.status).toBe(201);
+    }
+    expect((await request(app).get('/api/startup-support-requests').set('authorization', student)).status).toBe(403);
+    const admin = `Bearer ${await token('second@gw.test')}`;
+    const inbox = await request(app).get('/api/startup-support-requests').set('authorization', admin);
+    expect(inbox.status).toBe(200); expect(inbox.body.requests).toHaveLength(2); expect(inbox.body.requests[0].payload.startupBusinessName).toBe('Reuse Network');
+    for (const [key, decision] of [['support-inbox-approve', 'approved'], ['support-inbox-decline', 'declined']] as const) {
+      const response = await request(app).patch(`/api/startup-support-requests/${key}/decision`).set('authorization', admin).send({ decision, reason: `Hub review ${decision}` });
+      expect(response.status, response.body.error).toBe(200); expect(response.body.request.payload.status).toBe(decision);
+    }
+    expect((await request(app).get('/api/startup-support-requests').set('authorization', admin)).body.requests).toHaveLength(0);
+    expect(repo.audits.some(audit => audit.action === 'startup-support-request-declined')).toBe(true);
+  });
+
+  it('reaches the Startup Hub self-decision guard for a founder who also has a Hub-admin role', async () => {
+    const founder = `Bearer ${await token('hub-founder@gw.test')}`;
+    const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', founder).send({ title: 'Founder admin idea', data: { problem: 'Reuse waste', proposedSolution: 'Repair exchange', lifecycleStage: 'Pilot' } });
+    const startup = await request(app).post('/api/startups').set('authorization', founder).send({ key: 'startup-self-decision', businessName: 'Repair Exchange', innovationIdeaKey: idea.body.case.caseKey });
+    expect(startup.status).toBe(201);
+    const created = await request(app).post('/api/startups/startup-self-decision/support-requests').set('authorization', founder).send({ key: 'support-self-decision', supportType: 'mentorship', description: 'Request direct founder mentorship support' });
+    expect(created.status).toBe(201);
+    const denied = await request(app).patch('/api/startup-support-requests/support-self-decision/decision').set('authorization', founder).send({ decision: 'approved' });
+    expect(denied.status).toBe(403); expect(denied.body.error).toMatch(/founder cannot decide their own/i);
+  });
+
+  it('allows second_leader contract operations and rejects completing a draft contract', async () => {
+    const second = `Bearer ${await token('second@gw.test')}`;
+    const created = await request(app).post('/api/contracts').set('authorization', second).send({ key: 'contract-second-leader', title: 'Second Leader Agreement', partnerName: 'Innovation Partner', startDate: '2026-12-01', endDate: '2027-12-01', milestones: [{ key: 'deliverable', title: 'Deliver prototype', dueDate: '2027-03-01' }] });
+    expect(created.status).toBe(201);
+    const listed = await request(app).get('/api/contracts').set('authorization', second);
+    expect(listed.status).toBe(200); expect(listed.body.contracts.some((row: { recordKey: string }) => row.recordKey === 'contract-second-leader')).toBe(true);
+    const invalid = await request(app).patch('/api/contracts/contract-second-leader/status').set('authorization', second).send({ status: 'completed' });
+    expect(invalid.status).toBe(409); expect(invalid.body.error).toMatch(/Invalid contract transition from draft to completed/);
+    const activated = await request(app).patch('/api/contracts/contract-second-leader/status').set('authorization', second).send({ status: 'active' });
+    expect(activated.status).toBe(200);
+  });
 
   it('returns exactly the 15 official system names with canonical non-duplicating slugs', async () => { const accessToken = await token('admin@gw.test'); const response = await request(app).get('/api/systems').set('authorization', `Bearer ${accessToken}`); expect(response.status).toBe(200); expect(response.body.systems.map((system: { name: string }) => system.name)).toEqual(domainSystemDefinitions.map(system => system.name)); expect(response.body.systems.map((system: { slug: string }) => system.slug)).toEqual(domainSystemDefinitions.map(system => system.slug)); expect(response.body.systems.every((system: { workflowStatus: string }) => system.workflowStatus === 'configuration-required')).toBe(true); });
 

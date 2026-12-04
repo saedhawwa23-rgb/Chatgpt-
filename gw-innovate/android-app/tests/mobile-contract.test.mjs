@@ -26,3 +26,9 @@ test('mobile client exposes domain-specific procurement lifecycle controls', () 
     assert.match(app, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
   }
 });
+
+test('mobile Startup Hub exposes sequential lifecycle and Hub-admin support decisions', () => {
+  for (const label of ['/api/startup-support-requests', '/api/startup-support-requests/${encodeURIComponent(key)}/decision', 'Hub decision inbox', 'Approve', 'Decline', '/api/startups/${encodeURIComponent(row.recordKey)}/status', 'expectedVersion']) {
+    assert.ok(app.includes(label), `expected mobile Startup Hub control: ${label}`);
+  }
+});
