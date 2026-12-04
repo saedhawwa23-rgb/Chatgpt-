@@ -177,7 +177,7 @@ function App() {
   }, [token, user]);
 
   async function chooseSystem(system: System) {
-    const session7Sections: Record<string, 'opportunities' | 'announcements' | 'analytics'> = { 'industry-opportunities': 'opportunities', 'communication-reporting': 'announcements', 'analytics-transparency': 'analytics', 'leadership-governance': 'governance', 'technology-department': 'technology' };
+    const session7Sections: Record<string, 'opportunities' | 'announcements' | 'analytics' | 'governance' | 'technology'> = { 'industry-opportunities': 'opportunities', 'communication-reporting': 'announcements', 'analytics-transparency': 'analytics', 'leadership-governance': 'governance', 'technology-department': 'technology' };
     const session7Section = session7Sections[system.slug];
     if (session7Section) { setActive(null); setSection(session7Section); setError(''); setNotice(''); return; }
     setSection('systems');
