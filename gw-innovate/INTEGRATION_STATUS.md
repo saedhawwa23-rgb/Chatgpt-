@@ -58,3 +58,9 @@ Commit [`541e093`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/541e093d3c
 GitHub Actions run [`47354715897`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47354715897) passed the backend 38-test suite, web and mobile checks/audits, fresh PostgreSQL migrations 001–007 with RLS/grant/security assertions, and Android release compilation. This is CI evidence only: no migration was applied to the live Supabase project, no deployment was performed, and no local Postgres test was attempted.
 
 The remaining integration boundary is institutional configuration: exact approver identities, budget thresholds, assignment/escalation timers, notification providers, external procurement/ERP adapters, and device/emulator runtime remain unverified or require institutional confirmation. Existing backup/restore and live worker limitations in this report remain unchanged.
+
+## 2026-12-04 Session 3 boundary — Finance and Project Accountability
+
+Session 3 adds Finance budget requests, budget decisions, expenditure records, procurement budget-check notifications, and Project Accountability task/evidence records through the existing backend repository abstraction. No new live Supabase migration was applied. The CI PostgreSQL path will validate the existing schema and security assertions; the new domain records use the established backend-only record/audit/notification boundary.
+
+The core logic is locally tested at **41/41** backend tests. Fresh CI verification remains required after the feature commit for PostgreSQL security assertions and Android compilation. Exact institution-specific financial thresholds, approver assignments, external accounting integrations, and non-in-app notification providers remain unverified.

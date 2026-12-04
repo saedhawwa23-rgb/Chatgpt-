@@ -32,7 +32,8 @@ export type ProcurementRecord = ProcurementRequest & {
 export const procurementStageRoles: Record<ProcurementStage, string[]> = {
   request: ['teacher', 'third_dean', 'procurement'],
   specification: ['procurement'],
-  'budget-check': ['finance'],
+  // Procurement enters this stage; Finance/second_leader approve through the Finance decision endpoint.
+  'budget-check': ['procurement', 'finance'],
   'approval-3': ['third_dean'],
   'approval-2': ['second_leader'],
   'approval-1': ['first_dean'],
