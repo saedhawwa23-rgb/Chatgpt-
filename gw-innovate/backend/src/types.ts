@@ -1,4 +1,4 @@
-export type AuthUser = { id: string; email: string; name: string; roles: string[]; approvalLevel: number };
+export type AuthUser = { id: string; email: string; name: string; roles: string[]; approvalLevel: number; department?: string };
 
 export const officialSystems = [
   'Leadership & Governance',

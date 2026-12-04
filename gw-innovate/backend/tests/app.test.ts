@@ -131,6 +131,85 @@ describe('GW INNOVATE authenticated institutional API', () => {
 
   it('returns exactly the 15 official system names with canonical non-duplicating slugs', async () => { const accessToken = await token('admin@gw.test'); const response = await request(app).get('/api/systems').set('authorization', `Bearer ${accessToken}`); expect(response.status).toBe(200); expect(response.body.systems.map((system: { name: string }) => system.name)).toEqual(domainSystemDefinitions.map(system => system.name)); expect(response.body.systems.map((system: { slug: string }) => system.slug)).toEqual(domainSystemDefinitions.map(system => system.slug)); expect(response.body.systems.every((system: { workflowStatus: string }) => system.workflowStatus === 'configuration-required')).toBe(true); });
 
+  it('denies student opportunity posting and supports audited, notified, sequential student applications', async () => {
+    const student = `Bearer ${await token('student@gw.test')}`;
+    const teacher = `Bearer ${await token('teacher@gw.test')}`;
+    const payload = { key: 'opp-session7-001', title: 'Research internship', category: 'internship', description: 'A supervised research opportunity for interested students.', deadline: '2027-06-30' };
+    expect((await request(app).post('/api/opportunities').set('authorization', student).send(payload)).status).toBe(403);
+    const created = await request(app).post('/api/opportunities').set('authorization', teacher).send(payload);
+    expect(created.status, created.body.error).toBe(201);
+    const applied = await request(app).post('/api/opportunities/opp-session7-001/applications').set('authorization', student).send({});
+    expect(applied.status, applied.body.error).toBe(201);
+    const key = applied.body.application.key;
+    expect(applied.body.application.status).toBe('applied');
+    expect((await request(app).get('/api/opportunities/applications').set('authorization', student)).body.applications).toHaveLength(1);
+    expect((await request(app).patch(`/api/opportunities/applications/${key}/status`).set('authorization', student).send({ status: 'under_review' })).status).toBe(403);
+    expect((await request(app).patch(`/api/opportunities/applications/${key}/status`).set('authorization', teacher).send({ status: 'accepted' })).status).toBe(409);
+    const underReview = await request(app).patch(`/api/opportunities/applications/${key}/status`).set('authorization', teacher).send({ status: 'under_review' });
+    expect(underReview.status).toBe(200); expect(underReview.body.application.status).toBe('under_review');
+    const accepted = await request(app).patch(`/api/opportunities/applications/${key}/status`).set('authorization', teacher).send({ status: 'accepted' });
+    expect(accepted.status).toBe(200); expect(accepted.body.application.status).toBe('accepted');
+    expect((await request(app).patch(`/api/opportunities/applications/${key}/status`).set('authorization', teacher).send({ status: 'rejected' })).status).toBe(409);
+    expect(repo.audits.filter(item => item.entity === 'opportunity').map(item => item.action)).toContain('opportunity-created');
+    expect(repo.audits.filter(item => item.entity === 'opportunity-application').map(item => item.action)).toEqual(expect.arrayContaining(['opportunity-application-created', 'opportunity-application-under_review', 'opportunity-application-accepted']));
+    expect(repo.notifications.some(item => item.recipientId === 'p-student' && item.kind === 'opportunity-application-status')).toBe(true);
+  });
+
+  it('limits announcement posting to dean/second leader, targets departments, and provides authorized reports', async () => {
+    repo.people.set('p-student', { ...repo.people.get('p-student')!, department: 'Technology' });
+    repo.people.set('p-teacher', { ...repo.people.get('p-teacher')!, department: 'Technology' });
+    repo.people.set('p-finance', { ...repo.people.get('p-finance')!, department: 'Finance' });
+    const student = `Bearer ${await token('student@gw.test')}`;
+    const dean = `Bearer ${await token('first@gw.test')}`;
+    const leader = `Bearer ${await token('second@gw.test')}`;
+    expect((await request(app).post('/api/announcements').set('authorization', student).send({ title: 'Denied notice', body: 'Students may not post this announcement.', audience: 'institution' })).status).toBe(403);
+    const institution = await request(app).post('/api/announcements').set('authorization', dean).send({ title: 'Institution update', body: 'The institution-wide notice is available to all departments.', audience: 'institution' });
+    expect(institution.status).toBe(201);
+    const department = await request(app).post('/api/announcements').set('authorization', leader).send({ title: 'Technology update', body: 'This update is addressed to the Technology department.', audience: 'department', department: 'Technology' });
+    expect(department.status).toBe(201);
+    const studentFeed = await request(app).get('/api/announcements').set('authorization', student);
+    expect(studentFeed.body.announcements.map((row: { key: string }) => row.key)).toEqual(expect.arrayContaining([institution.body.announcement.key, department.body.announcement.key]));
+    expect(repo.notifications.some(item => item.recipientId === 'p-student' && item.kind === 'announcement-posted')).toBe(true);
+    expect(repo.notifications.some(item => item.recipientId === 'p-finance' && item.entityId === department.body.announcement.key)).toBe(false);
+    await repo.putRecord('project-accountability-project', 'report-project-001', { title: 'Reportable project', status: 'active', ownerId: 'p-student' }, 'p-teacher');
+    const report = await request(app).get('/api/reports/project/report-project-001').set('authorization', student);
+    expect(report.status).toBe(200); expect(report.body.report.summary.title).toBe('Reportable project');
+  });
+
+  it('returns accurate analytics counts from inserted repository fixtures and all 15 system rows', async () => {
+    const dean = `Bearer ${await token('first@gw.test')}`;
+    const student = `Bearer ${await token('student@gw.test')}`;
+    const now = new Date();
+    const currentMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 2, 12)).toISOString();
+    const previousMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0, 12)).toISOString();
+    await repo.putRecord('project-accountability-project', 'analytics-project-active-1', { status: 'active' }, 'p-teacher');
+    await repo.putRecord('project-accountability-project', 'analytics-project-active-2', { status: 'active' }, 'p-teacher');
+    await repo.putRecord('project-accountability-project', 'analytics-project-complete', { status: 'complete' }, 'p-teacher');
+    await repo.putRecord('procurement-management', 'analytics-procurement-1', { stage: 'request' }, 'p-procurement');
+    await repo.putRecord('procurement-management', 'analytics-procurement-2', { stage: 'budget-check' }, 'p-procurement');
+    await repo.putRecord('procurement-management', 'analytics-procurement-closed', { stage: 'closure' }, 'p-procurement');
+    await repo.putRecord('finance-budget-request', 'analytics-budget-1', { status: 'approved', amount: 120, currency: 'USD', decidedAt: currentMonth }, 'p-finance');
+    await repo.putRecord('finance-budget-request', 'analytics-budget-2', { status: 'approved', amount: 80, currency: 'USD', decidedAt: currentMonth }, 'p-finance');
+    await repo.putRecord('finance-budget-request', 'analytics-budget-old', { status: 'approved', amount: 999, currency: 'USD', decidedAt: previousMonth }, 'p-finance');
+    await repo.putRecord('finance-budget-request', 'analytics-budget-pending', { status: 'pending', amount: 500, currency: 'USD', decidedAt: currentMonth }, 'p-finance');
+    await repo.putRecord('supplier-intelligence', 'analytics-supplier', { name: 'Synthetic supplier' }, 'p-procurement');
+    await repo.putRecord('laboratory-equipment', 'analytics-equipment', { equipmentName: 'Synthetic equipment' }, 'p-teacher');
+    await repo.putRecord('contract-partnership', 'analytics-contract', { title: 'Synthetic contract' }, 'p-first');
+    await repo.createStartup({ startupKey: 'analytics-startup-1', businessName: 'Analytics One', founderId: 'p-student', innovationIdeaKey: 'idea-a', innovationIdeaId: 'idea-a' });
+    await repo.createStartup({ startupKey: 'analytics-startup-2', businessName: 'Analytics Two', founderId: 'p-student', innovationIdeaKey: 'idea-b', innovationIdeaId: 'idea-b' });
+    const forbidden = await request(app).get('/api/analytics/summary').set('authorization', student);
+    expect(forbidden.status).toBe(403);
+    const response = await request(app).get('/api/analytics/summary').set('authorization', dean);
+    expect(response.status, response.body.error).toBe(200);
+    expect(response.body.analytics).toMatchObject({ activeProjects: 2, pendingProcurementRequests: 2, activeStartups: 2 });
+    expect(response.body.analytics.approvedBudgetsThisMonth).toEqual([{ currency: 'USD', amount: 200, count: 2 }]);
+    const health = await request(app).get('/api/analytics/system-health').set('authorization', dean);
+    expect(health.status).toBe(200); expect(health.body.systems).toHaveLength(15);
+    expect(new Set(health.body.systems.map((row: { systemSlug: string }) => row.systemSlug)).size).toBe(15);
+    const counts = Object.fromEntries(health.body.systems.map((row: { systemSlug: string; recordCount: number }) => [row.systemSlug, row.recordCount]));
+    expect(counts).toMatchObject({ 'project-accountability': 3, 'finance-administration': 4, 'procurement-management': 3, 'supplier-market-intelligence': 1, 'research-laboratories': 1, 'contracts-partnerships': 1, 'startup-business-hub': 2 });
+  });
+
   it('creates, edits, submits and audits a typed persistent-case workflow for each of the 15 systems', async () => {
     const accessToken = await token('admin@gw.test'); const authorization = `Bearer ${accessToken}`;
     for (const system of domainSystemDefinitions) {
