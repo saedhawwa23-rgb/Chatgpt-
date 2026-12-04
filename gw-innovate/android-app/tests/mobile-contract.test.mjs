@@ -20,3 +20,9 @@ test('mobile client exposes authenticated navigation and core case actions', () 
     assert.match(app, new RegExp(label, 'i'));
   }
 });
+
+test('mobile client exposes domain-specific procurement lifecycle controls', () => {
+  for (const label of ['/api/procurement/requisitions', 'expectedVersion', 'Advance to', '12-stage lifecycle', 'stage.status', 'budgetReference', 'purchaseOrderReference']) {
+    assert.match(app, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
+  }
+});
