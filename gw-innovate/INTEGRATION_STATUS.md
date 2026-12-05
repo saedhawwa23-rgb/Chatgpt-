@@ -38,3 +38,31 @@ The Supabase organization is on the Free plan. Supabase documentation says autom
 [2]: https://supabase.com/docs/guides/platform/manage-your-usage/point-in-time-recovery "Supabase Point-in-Time Recovery documentation"
 [3]: https://supabase.com/pricing "Supabase pricing and plan comparison"
 [4]: https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy "Supabase RLS Enabled No Policy linter"
+
+
+## 2026-12-03 continuation boundary
+
+The stale-JWT authorization fix was implemented and tested in commit `6c8a95608401829686cff1ef2c505d67dd8a40b9`; authorization uses current database roles after token identity verification. The fail-closed workflow-policy validator and unit tests were added in commit `5a48e92bd7477aa7ac6800f74a0ccf77c20c1c60`. Migration `db/007_domain_workflow_configuration.sql` adds policy, policy-audit, assignment/deadline, and document tables with deny-by-default client privileges, but it has not been applied to Supabase or any live database. No live service credentials were used in this continuation, so live API, worker, migration, backup, and restore behavior remain unverified.
+
+## 2026-12-03 verification update — CI evidence
+
+- **Complete (tested): CI migration path.** Runs [47178526167](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47178526167) and [47178536348](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47178536348) passed on commit [`c61c673`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/c61c673f9d2188c976d561d370461cf07a2eaf2). GitHub-hosted PostgreSQL applied migrations 001–007 and passed table, RLS, grant, assignment, and deadline assertions.
+- **Complete (tested): Android release CI.** The same runs passed Expo prebuild and Gradle release APK compilation and uploaded `gw-innovate-android-apk-${GITHUB_SHA}`. Device/emulator testing is `UNVERIFIED`.
+- **Complete (tested): cross-stack reusable checks.** Backend 36/36 tests, typecheck/build/audit; web typecheck/build/audit; mobile TypeScript/lint/Expo config/contract tests/audit all passed in CI.
+- **UNVERIFIED: local service integration.** The sandbox lacks `docker`, `podman`, `psql`, `pg_dump`, `pg_restore`, `initdb`, and `postgres`, so local API/worker execution against Postgres, local backup/restore, and record/relationship/permission restoration checks were not run. No Supabase credentials were used.
+
+## 2026-12-04 procurement and innovation CI boundary
+
+Commit [`541e093`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/541e093d3c7bc4a04d0a1abc7895f095807b421d) adds the repository-defined Procurement Management API and client workspaces without changing live Supabase. The server owns the 12-stage sequence, role gates, required evidence, optimistic versions, and audit events; the web and mobile clients call the dedicated requisition endpoints. Innovation ideas at `Prototype Development` can create a Procurement Request through the server handoff route.
+
+GitHub Actions run [`47354715897`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47354715897) passed the backend 38-test suite, web and mobile checks/audits, fresh PostgreSQL migrations 001–007 with RLS/grant/security assertions, and Android release compilation. This is CI evidence only: no migration was applied to the live Supabase project, no deployment was performed, and no local Postgres test was attempted.
+
+The remaining integration boundary is institutional configuration: exact approver identities, budget thresholds, assignment/escalation timers, notification providers, external procurement/ERP adapters, and device/emulator runtime remain unverified or require institutional confirmation. Existing backup/restore and live worker limitations in this report remain unchanged.
+
+## 2026-12-04 Session 3 boundary — Finance and Project Accountability
+
+Session 3 adds Finance budget requests, budget decisions, expenditure records, procurement budget-check notifications, and Project Accountability task/evidence records through the existing backend repository abstraction. No new live Supabase migration was applied. The CI PostgreSQL path will validate the existing schema and security assertions; the new domain records use the established backend-only record/audit/notification boundary.
+
+The core logic is locally tested at **41/41** backend tests. Fresh CI verification remains required after the feature commit for PostgreSQL security assertions and Android compilation. Exact institution-specific financial thresholds, approver assignments, external accounting integrations, and non-in-app notification providers remain unverified.
+
+Session 3 CI completed successfully in run [`47363711745`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47363711745) for commit [`9519e45`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/9519e455fa2ccdbac2990dfdc84ce5b571d6e2d7). The run passed backend/web/mobile checks, fresh PostgreSQL migrations 001–007 and security assertions, and Android release compilation. No live Supabase migration occurred.
