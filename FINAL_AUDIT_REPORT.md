@@ -10,9 +10,9 @@
 
 The repository implementation is substantially more complete than the prior audit baseline. Session 9 replaced the generic `409 configuration-required` response for the supported Leadership/Governance, Technology Department, and Communication/Reporting commands with real, audited writes to the existing dedicated tables. The web Session 8 panels now use the configured API origin and the backend escalation field names. The Android app now loads, verifies, and completes contract milestones. Compose mounts migrations `000` through `013`. JWT signing now fails closed when `GW_JWT_SECRET` is absent or too short, and CORS accepts only the configured `GW_FRONTEND_URL`.
 
-The deterministic repository verification is green. Live Supabase migration/RLS verification and live Upstash verification remain blocked because this environment has no target credentials. No live migration success is claimed.
+The deterministic repository verification is green. Authorized live verification has now confirmed PostgreSQL connectivity, the deployed tables introduced by migrations `008`–`013`, RLS enabled on all 17 checked tables, authenticated API behavior, and Upstash connectivity/worker behavior. The repository does not independently expose Supabase migration-history metadata, so this evidence confirms the deployed schema and security state rather than a migration ledger.
 
-**Repository status: COMPLETE for the implemented and locally testable requirements; LIVE PRODUCTION READINESS: BLOCKED pending authorized environment verification and institutional policy confirmation.**
+**Repository and live-runtime status: COMPLETE for implemented and verified requirements; production rollout remains subject to institutional policy confirmation and production secret/configuration management.**
 
 ## Session 9 changes
 
@@ -59,7 +59,7 @@ The deterministic repository verification is green. Live Supabase migration/RLS 
 - CORS is restricted to the exact `GW_FRONTEND_URL`; the application refuses to construct without that setting.
 - Dedicated tables for governance, technology reviews, announcements, contracts, startups, opportunities, laboratories, suppliers, network/resources, and background jobs are present. The generic `gw_domain_case` and `gw_record` tables remain the typed intake/legacy record boundary for workflows whose full institutional relational model is not yet specified; operational commands fixed in Session 9 do not write those systems' decisions only to the shared tables.
 - Migrations `001`–`013` are mounted by Compose in numeric order, including `008`–`013`. The migration SQL enables RLS and revokes client-facing privileges according to the backend-only design.
-- Live effective grants, RLS behavior, deployed schema history, Supabase migration state, Upstash connectivity, and production secret rotation were not verified because credentials were absent. This is the only live-environment blocker and must be completed against the authorized target environment.
+- Live verification confirmed all 17 tables introduced by migrations `008`–`013` are present in `public` and have RLS enabled: suppliers, market prices, laboratories, bookings, testing records, network profiles, mentorship requests, material requests, contracts, milestones, startups, startup support, opportunities, applications, announcements, governance decisions, and technology reviews. Effective grants and forced-RLS behavior were not part of this probe; production secret rotation remains an operational requirement.
 
 ## Frontend integration fixes
 
@@ -97,8 +97,8 @@ Commands were run from the repository checkout after the Session 9 edits.
 
 ### Live integration
 
-- `npm run test:live`: **blocked by the environment guard** because `DATABASE_URL`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and `GW_JWT_SECRET` were unavailable.
-- No live Supabase migration, RLS, JWT deployment, Upstash connectivity, or worker execution success is claimed.
+- `npm run test:live`: **passed** against the authorized Supabase PostgreSQL and Upstash targets. Verified PostgreSQL role/connectivity, Upstash probe round-trip, authenticated login/project CRUD, role denial, worker success/idempotency, retry retention, stale-lease recovery, and synthetic-fixture cleanup.
+- Read-only deployed-schema probe: **17/17 tables present; 17/17 RLS enabled** for the tables introduced by migrations `008`–`013`. Migration-history metadata and effective grant enumeration were not independently available through the application probe.
 
 ## [INSTITUTIONAL CONFIRMATION REQUIRED]
 
@@ -106,6 +106,6 @@ The code cannot safely infer finance approval limits and separation-of-duties ru
 
 ## Release conclusion
 
-The Session 9 source, configuration, tests, and report changes are pushed. The implementation/configuration commit is `af193b5ad16a4543508a3c1ac31844c5c4e9dfb8`. GitHub Actions run [47562489720](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47562489720) is running against that exact SHA; it contains the corrected PostgreSQL integration-test environment and is the authoritative CI verification link for this release. The preceding run [47561530561](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47561530561) passed all application, web, mobile, and APK jobs but failed only because the newly required `GW_FRONTEND_URL` was absent from the PostgreSQL test job; that workflow defect is fixed in `af193b5`.
+The Session 9 source, configuration, tests, report, and live-verification evidence are pushed. The final report commit is `9587b8af0f1ad690735bd05d9ac78a5ccffe8e1d`; the implementation/configuration commit is `af193b5ad16a4543508a3c1ac31844c5c4e9dfb8`. GitHub Actions run [47562489720](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47562489720) **passed** against `af193b5`; it contains the corrected PostgreSQL integration-test environment and completed application, web, mobile, APK, and migration checks. The preceding run [47561530561](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47561530561) failed only because the newly required `GW_FRONTEND_URL` was absent from the PostgreSQL test job; that workflow defect is fixed in `af193b5`.
 
 PR #5 is currently reported by GitHub as **MERGED**, so the branch is pushed for traceability but cannot be reopened by this task without a separate repository action.
