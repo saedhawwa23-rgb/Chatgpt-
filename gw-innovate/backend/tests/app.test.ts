@@ -134,6 +134,25 @@ describe('GW INNOVATE authenticated institutional API', () => {
   });
 
   it('returns exactly the 15 official system names with canonical non-duplicating slugs', async () => { const accessToken = await token('admin@gw.test'); const response = await request(app).get('/api/systems').set('authorization', `Bearer ${accessToken}`); expect(response.status).toBe(200); expect(response.body.systems.map((system: { name: string }) => system.name)).toEqual(domainSystemDefinitions.map(system => system.name)); expect(response.body.systems.map((system: { slug: string }) => system.slug)).toEqual(domainSystemDefinitions.map(system => system.slug)); expect(response.body.systems.every((system: { workflowStatus: string }) => system.workflowStatus === 'configuration-required')).toBe(true); });
+  it('grants first_dean access to Systems 5, 8, 9, 10, and 13 without broadening other student access', async () => {
+    const first = `Bearer ${await token('first@gw.test')}`;
+    const student = `Bearer ${await token('student@gw.test')}`;
+    const systems = await request(app).get('/api/systems').set('authorization', first);
+    expect(systems.status).toBe(200);
+    const affected = new Set(['supplier-market-intelligence', 'student-teacher-network', 'research-laboratories', 'project-resource-management', 'industry-opportunities']);
+    expect(systems.body.systems.filter((system: { slug: string }) => affected.has(system.slug)).every((system: { available: boolean }) => system.available)).toBe(true);
+    const studentSystems = await request(app).get('/api/systems').set('authorization', student);
+    const studentRestricted = new Set(['supplier-market-intelligence', 'research-laboratories', 'project-resource-management']);
+    expect(studentSystems.body.systems.filter((system: { slug: string }) => studentRestricted.has(system.slug)).some((system: { available: boolean }) => system.available)).toBe(false);
+    expect(studentSystems.body.systems.find((system: { slug: string }) => system.slug === 'student-teacher-network').available).toBe(true);
+    expect(studentSystems.body.systems.find((system: { slug: string }) => system.slug === 'industry-opportunities').available).toBe(true);
+
+    expect((await request(app).post('/api/suppliers').set('authorization', first).send({ key: 'supplier-first-dean', name: 'First Dean Supplier', contactInfo: { email: 'supplier@example.test' }, deliveryCapacity: 'Weekly delivery' })).status).toBe(201);
+    expect((await request(app).get('/api/network/profiles').set('authorization', first)).status).toBe(200);
+    expect((await request(app).post('/api/laboratory/equipment').set('authorization', first).send({ key: 'equipment-first-dean', equipmentName: 'Dean Test Rig', location: 'Lab A', status: 'available' })).status).toBe(201);
+    expect((await request(app).get('/api/material-requests').set('authorization', first)).status).toBe(200);
+    expect((await request(app).post('/api/opportunities').set('authorization', first).send({ key: 'opportunity-first-dean', title: 'First Dean Opportunity', category: 'internship', description: 'A supervised research opportunity.', deadline: '2027-06-30' })).status).toBe(201);
+  });
 
   it('denies student opportunity posting and supports audited, notified, sequential student applications', async () => {
     const student = `Bearer ${await token('student@gw.test')}`;

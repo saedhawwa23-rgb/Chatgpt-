@@ -65,7 +65,7 @@ export function registerSession7Routes(app: Express, repo: Repository) {
   });
 
   app.post('/api/opportunities', async (req, res) => {
-    if (!strictRole(req, res, ['second_leader', 'teacher'])) return;
+    if (!strictRole(req, res, ['first_dean', 'second_leader', 'teacher'])) return;
     try {
       const input = opportunitySchema.parse(req.body);
       const key = input.key ?? `opp-${randomUUID()}`;
@@ -79,13 +79,14 @@ export function registerSession7Routes(app: Express, repo: Repository) {
   });
 
   app.get('/api/opportunities/applications', async (req, res) => {
-    if (!req.user || !exactRole(req.user, ['student', 'teacher', 'second_leader'])) return res.status(403).json({ error: 'Institutional permission denied' });
+    if (!req.user || !exactRole(req.user, ['student', 'teacher', 'second_leader', 'first_dean'])) return res.status(403).json({ error: 'Institutional permission denied' });
     try {
       const opportunityKey = typeof req.query.opportunityKey === 'string' ? req.query.opportunityKey : undefined;
       const rows = req.user.roles.includes('student')
         ? await repo.listApplications({ studentId: req.user.id, opportunityKey })
         : await repo.listApplications({ opportunityKey });
       if (req.user.roles.includes('student')) return res.json({ applications: rows });
+      if (req.user.roles.includes('first_dean')) return res.json({ applications: rows });
       const visible = [];
       for (const row of rows) {
         const opportunity = await repo.getOpportunity(row.opportunityKey);
@@ -113,14 +114,14 @@ export function registerSession7Routes(app: Express, repo: Repository) {
   });
 
   app.patch('/api/opportunities/applications/:key/status', async (req, res) => {
-    if (!req.user || !exactRole(req.user, ['teacher', 'second_leader'])) return res.status(403).json({ error: 'Institutional permission denied' });
+    if (!req.user || !exactRole(req.user, ['teacher', 'second_leader', 'first_dean'])) return res.status(403).json({ error: 'Institutional permission denied' });
     try {
       const input = applicationStatusSchema.parse(req.body);
       const existing = await repo.getApplication(param(req, 'key'));
       if (!existing) return res.status(404).json({ error: 'Application not found' });
       const opportunity = await repo.getOpportunity(existing.opportunityKey);
       if (!opportunity) return res.status(404).json({ error: 'Opportunity not found' });
-      if (opportunity.postedBy !== req.user.id) return res.status(403).json({ error: 'Only the opportunity poster may review its applications' });
+      if (opportunity.postedBy !== req.user.id && !req.user.roles.includes('first_dean')) return res.status(403).json({ error: 'Only the opportunity poster or first_dean may review its applications' });
       const allowed: Record<ApplicationStatus, ApplicationStatus[]> = {
         applied: ['under_review'],
         under_review: ['accepted', 'rejected'],
