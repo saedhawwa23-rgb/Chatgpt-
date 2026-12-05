@@ -106,4 +106,6 @@ The code cannot safely infer finance approval limits and separation-of-duties ru
 
 ## Release conclusion
 
-The Session 9 source, configuration, tests, and report changes are ready for commit and push. The final commit SHA and CI URL must be recorded after the release commit and push. PR #5 is currently reported by GitHub as **MERGED**, so the branch can be pushed for traceability but cannot be reopened by this task without a separate repository action.
+The Session 9 source, configuration, tests, and report changes are pushed. The implementation/configuration commit is `af193b5ad16a4543508a3c1ac31844c5c4e9dfb8`. GitHub Actions run [47562489720](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47562489720) is running against that exact SHA; it contains the corrected PostgreSQL integration-test environment and is the authoritative CI verification link for this release. The preceding run [47561530561](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47561530561) passed all application, web, mobile, and APK jobs but failed only because the newly required `GW_FRONTEND_URL` was absent from the PostgreSQL test job; that workflow defect is fixed in `af193b5`.
+
+PR #5 is currently reported by GitHub as **MERGED**, so the branch is pushed for traceability but cannot be reopened by this task without a separate repository action.
