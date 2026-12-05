@@ -187,4 +187,6 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           PGDATABASE: gw_innovate
+          GW_JWT_SECRET: ci-only-secret-that-is-at-least-32-characters-long
+          GW_FRONTEND_URL: http://localhost:5173
         run: npm run test:postgres-analytics
