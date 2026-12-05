@@ -281,8 +281,8 @@ function App() {
     {section === 'opportunities' && <div className="session7-panel"><OpportunitiesBoard token={token} user={user} onBack={() => setSection('systems')} /></div>}
     {section === 'announcements' && <div className="session7-panel"><AnnouncementsFeed token={token} user={user} onBack={() => setSection('systems')} /></div>}
     {section === 'analytics' && <div className="session7-panel"><AnalyticsDashboard token={token} user={user} onBack={() => setSection('systems')} /></div>}
-    {section === 'governance' && <div className="session7-panel"><GovernanceDashboard token={token} user={user} onBack={() => setSection('systems')} /></div>}
-    {section === 'technology' && <div className="session7-panel"><TechnologyReviewQueue token={token} user={user} onBack={() => setSection('systems')} /></div>}
+    {section === 'governance' && <div className="session7-panel"><GovernanceDashboard token={token} user={user} apiOrigin={API_ORIGIN} onBack={() => setSection('systems')} /></div>}
+    {section === 'technology' && <div className="session7-panel"><TechnologyReviewQueue token={token} user={user} apiOrigin={API_ORIGIN} onBack={() => setSection('systems')} /></div>}
     <footer><span>GW INNOVATE · Evidence-first institutional workspace</span><span>API-connected · no seeded institutional data</span></footer>
   </main>;
 }

@@ -14,7 +14,7 @@ async function api<T>(path: string, token: string, init: RequestInit = {}): Prom
   if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
   return body as T;
 }
-const isPoster = (user: User) => user.roles.some(role => ['second_leader', 'teacher'].includes(role));
+const isPoster = (user: User) => user.roles.some(role => ['first_dean', 'second_leader', 'teacher'].includes(role));
 const isAnalyticsViewer = (user: User) => user.roles.some(role => ['admin', 'first_dean', 'second_leader', 'third_dean'].includes(role));
 
 export function OpportunitiesBoard({ token, user, onBack }: { token: string; user: User; onBack?: () => void }) {

@@ -42,3 +42,9 @@ test('mobile app exposes Session 7 navigation and dedicated feature panels', asy
   for (const status of ['under_review', 'accepted', 'rejected']) assert.ok(session7.includes(status), `expected application status ${status}`);
   assert.match(session7, /\[INSTITUTIONAL CONFIRMATION REQUIRED\]/);
 });
+
+test('mobile Contracts exposes milestone loading, verification, and completion blocking', () => {
+  for (const label of ['/api/contracts/${encodeURIComponent(key)}/milestones', '/api/contracts/${encodeURIComponent(key)}/milestones/${encodeURIComponent(milestoneKey)}/verify', 'Contract Milestone Verification', 'Verify milestone', 'Complete contract', 'disabled={open}']) {
+    assert.ok(app.includes(label), `expected mobile contract milestone control: ${label}`);
+  }
+});

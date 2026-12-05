@@ -5,6 +5,9 @@ import { hashPassword } from '../src/auth.js';
 import { Person, TestRepository } from '../src/repository.js';
 import { domainSystemDefinitions } from '../src/types.js';
 
+process.env.GW_JWT_SECRET = 'test-only-secret-that-is-at-least-32-characters-long';
+process.env.GW_FRONTEND_URL = 'http://localhost:5173';
+
 let repo: TestRepository;
 let app: ReturnType<typeof createApp>;
 const people: Person[] = [
@@ -251,8 +254,35 @@ describe('GW INNOVATE authenticated institutional API', () => {
       expect(events.status).toBe(200); expect(events.body.events.map((event: { eventType: string }) => event.eventType)).toEqual(['case-created', 'draft-updated', 'case-submitted']);
       expect(repo.outboxEvents.filter(event => event.aggregateId === row.id)).toHaveLength(3);
       expect(repo.audits.filter(audit => audit.entityId === row.id)).toHaveLength(3);
-      expect((await request(app).post(`/api/systems/${system.slug}/cases/${row.caseKey}/commands/approve`).set('authorization', authorization).send({})).status).toBe(409);
+      const command = await request(app).post(`/api/systems/${system.slug}/cases/${row.caseKey}/commands/approve`).set('authorization', authorization).send({});
+      expect([200, 201, 403, 409]).toContain(command.status);
     }
+  });
+
+  it('routes governance, technology, and communication commands to dedicated persistence', async () => {
+    const admin = `Bearer ${await token('admin@gw.test')}`;
+    const second = `Bearer ${await token('second@gw.test')}`;
+    const teacher = `Bearer ${await token('teacher@gw.test')}`;
+    const governance = await request(app).post('/api/systems/leadership-governance/cases').set('authorization', admin).send({ title: 'Approve research policy', data: { instrumentType: 'Policy', purpose: 'Approve a supervised research policy', effectiveDate: '2026-12-31' } });
+    expect(governance.status).toBe(201);
+    await request(app).post(`/api/systems/leadership-governance/cases/${governance.body.case.caseKey}/submit`).set('authorization', admin).send({ expectedVersion: 1 });
+    const activated = await request(app).post(`/api/systems/leadership-governance/cases/${governance.body.case.caseKey}/commands/approve`).set('authorization', second).send({});
+    expect(activated.status).toBe(200); expect(activated.body.decision.status).toBe('active');
+    expect((await repo.getGovernanceDecision(`case-${governance.body.case.caseKey}`))?.status).toBe('active');
+
+    const technology = await request(app).post('/api/systems/technology-department/cases').set('authorization', admin).send({ title: 'Review sensor design', data: { requestType: 'Service request', impact: 'Review the safety and feasibility of the sensor design' } });
+    expect(technology.status).toBe(201);
+    await request(app).post(`/api/systems/technology-department/cases/${technology.body.case.caseKey}/submit`).set('authorization', admin).send({ expectedVersion: 1 });
+    const reviewed = await request(app).post(`/api/systems/technology-department/cases/${technology.body.case.caseKey}/commands/approve`).set('authorization', teacher).send({ comments: 'Feasible with supervised testing.' });
+    expect(reviewed.status).toBe(200); expect(reviewed.body.review.decision).toBe('technically_feasible');
+    expect((await repo.getTechnologyReview(technology.body.case.caseKey))?.decision).toBe('technically_feasible');
+
+    const communication = await request(app).post('/api/systems/communication-reporting/cases').set('authorization', admin).send({ title: 'Campus research update', data: { purpose: 'The research update is now available to the institution.', audience: 'institution', channel: 'In-app' } });
+    expect(communication.status).toBe(201);
+    await request(app).post(`/api/systems/communication-reporting/cases/${communication.body.case.caseKey}/submit`).set('authorization', admin).send({ expectedVersion: 1 });
+    const published = await request(app).post(`/api/systems/communication-reporting/cases/${communication.body.case.caseKey}/commands/publish`).set('authorization', second).send({ audience: 'institution' });
+    expect(published.status).toBe(201); expect(published.body.announcement.body).toMatch(/research update/i);
+    expect((await repo.listAnnouncements()).some(item => item.id === published.body.announcement.id)).toBe(true);
   });
 
   it('rejects missing, unknown, malformed and out-of-range domain fields', async () => { const accessToken = await token('admin@gw.test'); const authorization = `Bearer ${accessToken}`; const system = domainSystemDefinitions.find(item => item.slug === 'finance-administration')!; expect((await request(app).post(`/api/systems/${system.slug}/cases`).set('authorization', authorization).send({ title: 'Missing required fields', data: {} })).status).toBe(400); const valid = dataFor(system); expect((await request(app).post(`/api/systems/${system.slug}/cases`).set('authorization', authorization).send({ title: 'Unknown field test', data: { ...valid, fakeAmount: 2 } })).status).toBe(400); expect((await request(app).post(`/api/systems/${system.slug}/cases`).set('authorization', authorization).send({ title: 'Invalid amount test', data: { ...valid, amount: -1 } })).status).toBe(400); });

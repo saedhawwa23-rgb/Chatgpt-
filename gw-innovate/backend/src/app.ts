@@ -87,7 +87,9 @@ function validateDomainData(fields: DomainField[], data: Record<string, unknown>
 }
 
 export function createApp(repo: Repository) {
-  const app = express(); app.use(cors()); app.use(express.json());
+  const frontendUrl = process.env.GW_FRONTEND_URL?.trim();
+  if (!frontendUrl) throw new Error('GW_FRONTEND_URL must be configured');
+  const app = express(); app.use(cors({ origin: frontendUrl, credentials: true })); app.use(express.json());
   const auth = async (req: Request, res: Response, next: NextFunction) => { try { const header = req.header('authorization'); if (!header?.startsWith('Bearer ')) return res.status(401).json({ error: 'Bearer authentication required' }); const tokenUser = await verifyToken(header.slice(7)); const person = await repo.findPersonById(tokenUser.id); if (!person?.active) return res.status(401).json({ error: 'Account inactive' }); req.user = { id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel, department: person.department }; next(); } catch { return res.status(401).json({ error: 'Invalid or expired access token' }); } };
   const requireRoles = (...roles: string[]) => (req: Request, res: Response, next: NextFunction) => { if (!req.user || !can(req.user, roles)) return res.status(403).json({ error: 'Institutional permission denied' }); next(); };
   const getAuthorizedSystem = (req: Request, res: Response) => {
@@ -120,7 +122,64 @@ export function createApp(repo: Repository) {
   app.post('/api/systems/:system/cases/:caseKey/submit', async (req, res) => { try { const system = getAuthorizedSystem(req, res); if (!system) return; const input = caseSubmitSchema.parse(req.body); const existing = await repo.getDomainCase(system.slug, req.params.caseKey); if (!existing) return res.status(404).json({ error: 'Case not found' }); if (existing.ownerId !== req.user!.id && !req.user!.roles.includes('admin')) return res.status(404).json({ error: 'Case not found' }); const submitted = await repo.withTransaction(async tx => { const row = await tx.submitDomainCase({ systemSlug: system.slug, caseKey: req.params.caseKey, actorId: req.user!.id, expectedVersion: input.expectedVersion }); if (system.slug === 'innovation-incubation') { await tx.createTechnologyReview({ ideaCaseId: row.id, ideaKey: row.caseKey, submittedBy: row.ownerId }); } await tx.addDomainEvent({ caseId: row.id, version: row.version, eventType: 'case-submitted', actorId: req.user!.id, fromState: 'draft', toState: 'submitted', snapshot: { title: row.title, data: row.data }, idempotencyKey: `${row.id}:v${row.version}` }); await tx.audit(req.user!.id, 'case-submitted', system.slug, row.id, evidence({ title: row.title, data: row.data })); return row; }); return res.json({ case: submitted }); } catch (error) { return respondError(res, error); } });
   app.post('/api/systems/:system/cases/:caseKey/links', async (req, res) => { try { const sourceSystem = getAuthorizedSystem(req, res); if (!sourceSystem) return; const input = z.object({ targetSystem: z.string(), targetCaseKey: z.string().min(1), relationship: z.string().trim().min(3).max(80).default('related-to'), expectedVersion: z.number().int().positive() }).strict().parse(req.body); const targetSystem = canonicalSlugToDefinition[input.targetSystem]; if (!targetSystem) return res.status(400).json({ error: 'Unknown target system slug' }); const targetRoles = moduleRoleAllowlist[targetSystem.slug] ?? []; if (!can(req.user!, targetRoles)) return res.status(403).json({ error: 'Institutional permission denied for target system' }); const source = await repo.getDomainCase(sourceSystem.slug, req.params.caseKey); if (!source || (source.ownerId !== req.user!.id && !req.user!.roles.includes('admin'))) return res.status(404).json({ error: 'Source case not found' }); const target = await repo.getDomainCase(targetSystem.slug, input.targetCaseKey); if (!target || !canReadCase(req.user!, targetSystem.slug, target.ownerId)) return res.status(404).json({ error: 'Target case not found' }); const linked = await repo.withTransaction(async tx => { const result = await tx.createDomainCaseLink({ systemSlug: sourceSystem.slug, caseKey: source.caseKey, targetCaseId: target.id, relationship: input.relationship, actorId: req.user!.id, expectedVersion: input.expectedVersion }); await tx.audit(req.user!.id, 'case-linked', sourceSystem.slug, source.id, evidence({ sourceCaseId: source.id, targetCaseId: target.id, relationship: input.relationship })); return result; }); return res.status(201).json({ link: { ...linked.link, targetSystemSlug: target.systemSlug, targetCaseKey: target.caseKey, targetTitle: target.title }, version: linked.version }); } catch (error) { return respondError(res, error); } });
   app.get('/api/systems/:system/cases/:caseKey/events', async (req, res) => { try { const system = getAuthorizedSystem(req, res); if (!system) return; const row = await repo.getDomainCase(system.slug, req.params.caseKey); if (!row || !canReadCase(req.user!, system.slug, row.ownerId)) return res.status(404).json({ error: 'Case not found' }); return res.json({ events: await repo.listDomainEvents(row.id) }); } catch (error) { return respondError(res, error); } });
-  app.post('/api/systems/:system/cases/:caseKey/commands/:command', async (req, res) => { const system = getAuthorizedSystem(req, res); if (!system) return; return res.status(409).json({ error: `The ${req.params.command} workflow is disabled until the system workflow policy and responsible authority are configured. [INSTITUTIONAL CONFIRMATION REQUIRED]`, system: system.name, caseKey: req.params.caseKey }); });
+  app.post('/api/systems/:system/cases/:caseKey/commands/:command', async (req, res) => {
+    try {
+      const system = getAuthorizedSystem(req, res); if (!system) return;
+      const command = routeParam(req, 'command');
+      const row = await repo.getDomainCase(system.slug, routeParam(req, 'caseKey'));
+      if (!row || !canReadCase(req.user!, system.slug, row.ownerId)) return res.status(404).json({ error: 'Case not found' });
+      if (row.state !== 'submitted') return res.status(409).json({ error: 'Only submitted cases can receive workflow commands' });
+
+      if (system.slug === 'leadership-governance' && ['approve', 'activate'].includes(command)) {
+        if (!can(req.user!, ['first_dean', 'second_leader'])) return res.status(403).json({ error: 'Governance activation requires first dean or second leader authority' });
+        const data = row.data as Record<string, unknown>;
+        const decision = await repo.withTransaction(async tx => {
+          const key = `case-${row.caseKey}`;
+          const existing = await tx.getGovernanceDecision(key);
+          if (existing?.status === 'active') return existing;
+          const created = existing ?? await tx.createGovernanceDecision({ key, title: row.title, type: data.instrumentType === 'Escalation' ? 'escalation' : data.instrumentType === 'Approval' ? 'approval' : 'policy', description: String(data.purpose ?? row.title), actorId: req.user!.id });
+          const activated = created.status === 'draft' ? await tx.updateGovernanceDecision({ key, status: 'active', actorId: req.user!.id }) : created;
+          await tx.audit(req.user!.id, 'governance-case-activated', 'governance-decision', activated.id, evidence({ caseKey: row.caseKey, decision: activated }));
+          return activated;
+        });
+        return res.status(200).json({ command, system: system.slug, case: row, decision });
+      }
+
+      if (system.slug === 'technology-department' && ['review', 'approve', 'needs-revision'].includes(command)) {
+        if (!can(req.user!, ['teacher', 'third_dean'])) return res.status(403).json({ error: 'Technology review requires a teacher or third dean reviewer' });
+        const requestedDecision = command === 'needs-revision' ? 'needs_revision' : command === 'approve' ? 'technically_feasible' : z.object({ decision: z.enum(['technically_feasible', 'needs_revision']) }).parse(req.body).decision;
+        const comments = z.object({ comments: z.string().trim().min(3).max(5000).optional() }).passthrough().parse(req.body).comments ?? (requestedDecision === 'technically_feasible' ? 'Technical review approved through the Technology Department workflow.' : 'Technical revision is required before the submission can proceed.');
+        const review = await repo.withTransaction(async tx => {
+          const existing = await tx.getTechnologyReview(row.caseKey);
+          const created = existing ?? await tx.createTechnologyReview({ ideaCaseId: row.id, ideaKey: row.caseKey, submittedBy: row.ownerId });
+          if (created.submittedBy === req.user!.id) throw new Error('TECHNOLOGY_REVIEW_SELF_DECISION');
+          if (created.decision !== 'pending') throw new Error('VERSION_CONFLICT');
+          const decided = await tx.decideTechnologyReview({ ideaKey: created.ideaKey, reviewerId: req.user!.id, decision: requestedDecision, comments });
+          await tx.audit(req.user!.id, 'technology-case-reviewed', 'technology-review', decided.id, evidence({ caseKey: row.caseKey, review: decided }));
+          return decided;
+        });
+        return res.status(200).json({ command, system: system.slug, case: row, review });
+      }
+
+      if (system.slug === 'communication-reporting' && ['publish', 'announce'].includes(command)) {
+        if (!can(req.user!, ['first_dean', 'second_leader'])) return res.status(403).json({ error: 'Announcement publishing requires first dean or second leader authority' });
+        const input = z.object({ audience: z.enum(['institution', 'department']).default('institution'), department: z.string().trim().min(1).max(160).optional(), body: z.string().trim().min(3).max(10000).optional() }).strict().parse(req.body);
+        if (input.audience === 'department' && !input.department) return res.status(400).json({ error: 'Department announcements require a department' });
+        const data = row.data as Record<string, unknown>;
+        const announcement = await repo.withTransaction(async tx => {
+          const created = await tx.createAnnouncement({ key: `case-${row.caseKey}-${randomUUID()}`, title: row.title, body: input.body ?? String(data.body ?? data.message ?? data.purpose ?? row.title), audience: input.audience, department: input.department, postedBy: req.user!.id });
+          await tx.audit(req.user!.id, 'communication-case-published', 'announcement', created.id, evidence({ caseKey: row.caseKey, announcement: created }));
+          return created;
+        });
+        return res.status(201).json({ command, system: system.slug, case: row, announcement });
+      }
+
+      return res.status(409).json({ error: `The ${command} workflow is disabled until the system workflow policy and responsible authority are configured. [INSTITUTIONAL CONFIRMATION REQUIRED]`, system: system.name, caseKey: row.caseKey });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'TECHNOLOGY_REVIEW_SELF_DECISION') return res.status(403).json({ error: 'A submitter cannot decide their own technology review' });
+      return respondError(res, error);
+    }
+  });
 
   app.get('/api/modules/:module/records', async (req, res) => { try { const roles = roleForModule[req.params.module]; if (!roles) return res.status(404).json({ error: 'Unknown institutional module' }); if (!can(req.user!, roles)) return res.status(403).json({ error: 'Institutional permission denied' }); return res.json({ module: req.params.module, records: await repo.listRecords(req.params.module) }); } catch (error) { return respondError(res, error); } });
   app.get('/api/modules/:module/records/:key', async (req, res) => { try { const roles = roleForModule[req.params.module]; if (!roles) return res.status(404).json({ error: 'Unknown institutional module' }); if (!can(req.user!, roles)) return res.status(403).json({ error: 'Institutional permission denied' }); const record = await repo.getRecord(req.params.module, req.params.key); if (!record) return res.status(404).json({ error: 'Record not found' }); return res.json(record); } catch (error) { return respondError(res, error); } });
