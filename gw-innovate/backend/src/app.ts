@@ -10,6 +10,7 @@ import { nextProcurementStage, procurementProgress, procurementRoleAllowed, proc
 import { registerSession7Routes } from './session7.js';
 import { registerSession8Routes } from './session8.js';
 import { registerPhase2Routes } from './phase2.js';
+import { registerAttachmentRoutes } from './attachmentRoutes.js';
 
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
@@ -60,6 +61,10 @@ const respondError = (res: Response, error: unknown) => {
   if (error instanceof Error && error.message === 'PROCUREMENT_BUDGET_PENDING') return res.status(409).json({ error: 'Finance approval is required before procurement can advance beyond budget-check' });
   if (error instanceof Error && error.message === 'PROCUREMENT_BUDGET_REJECTED') return res.status(409).json({ error: 'Finance rejected the procurement budget' });
   if (error instanceof Error && error.message === 'EVIDENCE_NOT_VERIFIED') return res.status(409).json({ error: 'Supervisor evidence verification is required before completing the task' });
+  if (error instanceof Error && error.message === 'UPLOAD_IDEMPOTENCY_CONFLICT') return res.status(409).json({ error: 'This retry key was already used for a different file or record; select the file again to start a new upload' });
+  if (error instanceof Error && ['INVALID_ATTACHMENT_SIZE','LIMIT_FILE_SIZE'].includes(error.message) || typeof error === 'object' && error !== null && 'code' in error && (error as { code?: string }).code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Attachments must be between 1 byte and 10 MiB' });
+  if (error instanceof Error && ['INVALID_ATTACHMENT_TYPE','INVALID_ATTACHMENT_CONTENT'].includes(error.message)) return res.status(400).json({ error: 'This file type is not supported or its contents do not match the file extension' });
+  if (typeof error === 'object' && error !== null && 'code' in error && ['LIMIT_FILE_COUNT','LIMIT_UNEXPECTED_FILE','LIMIT_PART_COUNT','LIMIT_FIELD_COUNT'].includes(String((error as { code?: string }).code))) return res.status(400).json({ error: 'Upload exactly one file using the "file" field' });
   if (error instanceof Error && error.message === 'TASK_NOT_ASSIGNED') return res.status(403).json({ error: 'This task is not assigned to the current account' });
   if (error instanceof Error && error.message === 'EQUIPMENT_DOUBLE_BOOKED') return res.status(409).json({ error: 'Equipment is already booked for the requested dates' });
   if (error instanceof Error && error.message.startsWith('INVALID_PROCUREMENT_')) return res.status(400).json({ error: `Invalid procurement request: ${error.message.replace('INVALID_PROCUREMENT_', '').toLowerCase().replaceAll('_', ' ')}` });
@@ -104,6 +109,7 @@ export function createApp(repo: Repository) {
   app.get('/health', (_req, res) => res.json({ service: 'gw-innovate-api', status: 'ready', version: '0.2.0', persistence: 'postgresql' }));
   app.post('/auth/login', async (req, res) => { try { const { email, password } = loginSchema.parse(req.body); const person = await repo.findPersonByEmail(email); if (!person || !person.active || !(await verifyPassword(password, person.passwordHash))) return res.status(401).json({ error: 'Invalid credentials' }); return res.json({ accessToken: await issueToken(person), user: { id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel, department: person.department } }); } catch (error) { return respondError(res, error); } });
   app.use('/api', auth);
+  registerAttachmentRoutes(app, repo, can, canReadCase, roleForModule);
   registerSession7Routes(app, repo);
   registerSession8Routes(app, repo);
   registerPhase2Routes(app, repo);
