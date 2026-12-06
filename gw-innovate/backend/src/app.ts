@@ -9,6 +9,7 @@ import type { AuthUser, DomainField } from './types.js';
 import { nextProcurementStage, procurementProgress, procurementRoleAllowed, procurementStageIsComplete, procurementStageRoles, validateProcurementRequest, type ProcurementRecord } from './procurementDomain.js';
 import { registerSession7Routes } from './session7.js';
 import { registerSession8Routes } from './session8.js';
+import { registerPhase2Routes } from './phase2.js';
 
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
@@ -105,6 +106,7 @@ export function createApp(repo: Repository) {
   app.use('/api', auth);
   registerSession7Routes(app, repo);
   registerSession8Routes(app, repo);
+  registerPhase2Routes(app, repo);
   app.get('/api/me', async (req, res) => res.json({ user: req.user }));
   app.post('/api/admin/users', requireRoles('admin', 'first_dean'), async (req, res) => { try { const input = z.object({ email: z.string().email(), name: z.string().min(2), password: z.string().min(12), roles: z.array(z.string().min(2)).min(1), approvalLevel: z.number().int().min(0).max(3).default(0), department: z.string().trim().min(1).max(160).optional() }).parse(req.body); const person = await repo.createPerson({ email: input.email, name: input.name, passwordHash: await hashPassword(input.password), roles: input.roles, approvalLevel: input.approvalLevel, department: input.department }); await repo.audit(req.user!.id, 'create-user', 'person', person.id); return res.status(201).json({ id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel, department: person.department }); } catch (error) { return respondError(res, error); } });
 
