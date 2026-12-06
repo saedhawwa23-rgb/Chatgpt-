@@ -4,10 +4,15 @@
     "slug": "gw-innovate-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/branding/general-wingate-logo-256.png",
     "userInterfaceStyle": "light",
     "scheme": "gwinnovate",
     "primaryColor": "#14283F",
+    "splash": {
+      "image": "./assets/branding/general-wingate-logo-256.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#14283F"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.gwinnovate.mobile"
@@ -17,13 +22,13 @@
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#14283F",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "foregroundImage": "./assets/branding/general-wingate-logo-256.png",
+        "monochromeImage": "./assets/branding/general-wingate-logo-128.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/branding/general-wingate-logo-128.png"
     },
     "plugins": [
       [

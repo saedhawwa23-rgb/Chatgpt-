@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "buildCommand": "npm --prefix gw-innovate/web ci && npm --prefix gw-innovate/web run build",
+  "outputDirectory": "gw-innovate/web/dist",
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
+  "headers": [{
+    "source": "/branding/(.*)",
+    "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+  }]
+}

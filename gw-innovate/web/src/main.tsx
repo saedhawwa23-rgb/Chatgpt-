@@ -4,6 +4,7 @@ import './style.css';
 import { AnalyticsDashboard, AnnouncementsFeed, OpportunitiesBoard } from './session7';
 import { GovernanceDashboard, TechnologyReviewQueue } from './session8';
 import { Phase2Workspace } from './phase2';
+import { BRANDING } from './branding';
 
 type Field = { key: string; label: string; kind: 'text' | 'textarea' | 'number' | 'date' | 'choice'; required: boolean; options?: string[] };
 type System = { id: string; name: string; slug: string; fields: Field[]; status: string; workflowStatus: string; available: boolean };
@@ -44,7 +45,7 @@ function Login({ onLogin }: { onLogin: (token: string, user: SessionUser) => voi
     finally { setBusy(false); }
   }
   return <main className="login-shell"><section className="login-card">
-    <p className="eyebrow">GENERAL WINGATE POLYTECHNIC COLLEGE</p><h1>GW INNOVATE</h1>
+    <img className="institution-logo login-logo" src={BRANDING.logoSrc} alt={`${BRANDING.institutionName} official logo`} /><p className="eyebrow">{BRANDING.institutionName.toUpperCase()}</p><h1>{BRANDING.productName}</h1>
     <p className="muted">Sign in to view the systems and records your account can access.</p>
     <form onSubmit={submit} className="stack">
       <label>Email<input autoComplete="username" type="email" value={email} onChange={event => setEmail(event.target.value)} required /></label>
@@ -253,7 +254,7 @@ function App() {
   const linkTargets = systems.filter(system => system.available && system.slug !== active?.slug);
 
   return <main className="app-shell">
-    <header className="topbar"><a className="brand" href="#top" onClick={event => { event.preventDefault(); setActive(null); resetForm(); }}><span className="brand-mark">GW</span><span><b>GW INNOVATE</b><small>GENERAL WINGATE POLYTECHNIC COLLEGE</small></span></a><div className="user-menu"><span className="user-name">{user.name}<small>{user.roles.join(' · ') || 'No assigned role'}</small></span><button className="quiet-button" onClick={signOut}>Sign out</button></div></header>
+    <header className="topbar"><a className="brand" href="#top" onClick={event => { event.preventDefault(); setActive(null); resetForm(); }}><img className="institution-logo header-logo" src={BRANDING.logoSmallSrc} alt="" aria-hidden="true" /><span><b>{BRANDING.productName}</b><small>{BRANDING.institutionName.toUpperCase()}</small></span></a><div className="user-menu"><span className="user-name">{user.name}<small>{user.roles.join(' · ') || 'No assigned role'}</small></span><button className="quiet-button" onClick={signOut}>Sign out</button></div></header>
     <section className="intro"><div><p className="eyebrow">INSTITUTIONAL WORKSPACE</p><h1>Innovation, projects and opportunity.</h1><p className="intro-copy">Create and track records in systems your account is permitted to use. Approval rules and institutional authorities are not inferred by this interface.</p></div><div className="summary-box"><strong>{systems.length || '—'}</strong><span>official systems</span><small>{availableCount} available to this account</small></div></section>
     {error && <div className="notice error" role="alert">{error}<button aria-label="Dismiss" onClick={() => setError('')}>×</button></div>}
     {notice && <div className="notice success" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
