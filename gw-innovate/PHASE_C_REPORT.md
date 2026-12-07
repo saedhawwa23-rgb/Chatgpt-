@@ -59,3 +59,28 @@ The Phase C implementation commit changes eight files: **61 additions, 11 deleti
 ## Commit and remote CI
 
 Implementation commit `0a2ca89ba414902f2983f981d3e818baf4ebf661` is on `feature/integrated-ecosystem`. Reusable CI run [47932491392](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47932491392) tested exactly that SHA and passed all four jobs listed above. The report/status documentation commit is separate; no merge, deployment, modification to `main`, PR #4, or USMAN AND UMAR application occurred.
+
+
+## 2026-12-08 Phase C follow-up — Android student status view
+
+This narrow follow-up addresses an unblocked Phase C gap without beginning Phase D or changing server workflow policy. The earlier sentence stating Android did not expose the richer dashboard is superseded by this entry. The Android Innovation & Incubation student path now calls the existing authenticated `GET /api/innovation/ideas/dashboard` endpoint and displays each returned idea's title, `studentStatus`, update date, idea key, and optional `nextStep`. It retains a route to the existing idea registration form. This is a read-only client view: it adds no status transitions, authority decisions, review controls, or attachment access. The backend endpoint remains student-role-only and owner-scoped; the view is shown only when the signed-in user's roles include `student`.
+
+- Android status rendering: **Complete (tested)** on follow-up implementation commit `f3ea4e78d12dbce0d74f6e241704a133dc237e38`. Regression coverage asserts the student route, existing endpoint, returned status/next-step fields, and explicit unavailability of incubation decisions and idea attachments.
+- Overall Phase C, full lifecycle, and separate incubation decision: **Partial**. No new incubation outcomes, decision records, or transition authority have been introduced.
+- Idea attachments and malware scanning/release controls: **Not started**. Existing backend deny remains unchanged.
+- Physical device/emulator rendering and accessibility verification: **UNVERIFIED**. No Android runtime was available; source contract tests and Expo lint/typecheck are not device/WCAG runtime evidence.
+- Local command results (all run in `gw-innovate/android-app` unless noted): `npm run typecheck` — `tsc --noEmit`, exit 0; `npm run lint` — `expo lint`, exit 0; `npm test` — 12 tests, 12 passed, 0 failed, exit 0; `npx expo config --type public` — config parsed to `/tmp/gw-innovate-expo-config-followup.json`, exit 0; `npm audit --audit-level=high` — three low-severity findings, no high/critical findings, exit 0; `git -C /home/ubuntu/Chatgpt- diff --check` — no output/errors, exit 0.
+
+Reusable CI run [47943844777](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47943844777) tested exact commit `f3ea4e78d12dbce0d74f6e241704a133dc237e38` and passed all four jobs: Backend tests/typecheck/build/audit — **success**; Web typecheck/build/audit — **success**; Mobile TypeScript/lint/Expo config/tests/audit — **success**; Fresh PostgreSQL migrations/security assertions and authenticated PostgreSQL analytics integration — **success**, migrations 001–015 applied. A non-blocking GitHub Actions annotation notes checkout/setup-node v4 Node.js 20 deprecation.
+
+### Follow-up changed-file accounting
+
+| Changed file | Additions | Deletions | Scope |
+|---|---:|---:|---|
+| `gw-innovate/android-app/App.tsx` | 28 | 2 | Student-owned dashboard display, status/next-step rendering, refresh, and route to existing intake. |
+| `gw-innovate/android-app/tests/mobile-contract.test.mjs` | 7 | 0 | Contract regression test for endpoint, returned statuses, and gated features. |
+| `gw-innovate/IMPLEMENTATION_STATUS.md` | 7 | 0 | Dated status addendum superseding the prior Android-dashboard gap statement. |
+| `gw-innovate/PHASE_C_REPORT.md` | 25 | 0 | Follow-up scope, verification, CI evidence, and accounting. |
+| **Total** | **67** | **2** | **Four files; totals match the aggregate diff from the pre-follow-up head `042dd60af964a620bc196a9738a686fc73838144`.** |
+
+The feature commit and documentation were pushed only to `feature/integrated-ecosystem`. No merge, deployment, Phase D work, live Supabase migration, or device test occurred.
