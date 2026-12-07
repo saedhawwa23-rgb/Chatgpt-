@@ -7,4 +7,13 @@ module.exports = defineConfig([
   {
     ignores: ['dist/*'],
   },
+  {
+    files: ['index.ts'],
+    rules: {
+      // The import plugin parses the imported TSX screen with Espree and rejects JSX fragments.
+      'import/namespace': 'off',
+      'import/no-named-as-default': 'off',
+      'import/no-named-as-default-member': 'off',
+    },
+  },
 ]);

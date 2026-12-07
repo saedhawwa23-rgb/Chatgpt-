@@ -20,6 +20,10 @@
     "android": {
       "package": "com.gwinnovate.mobile",
       "versionCode": 1,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#14283F",
         "foregroundImage": "./assets/branding/general-wingate-logo-256.png",
@@ -36,7 +40,8 @@
         {
           "configureAndroidBackup": true
         }
-      ]
+      ],
+      "expo-sharing"
     ]
   }
 }
