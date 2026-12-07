@@ -291,4 +291,65 @@ describe('GW INNOVATE authenticated institutional API', () => {
     expect((await request(app).get('/api/governance/oversight').set('authorization', teacher)).status).toBe(403); const response = await request(app).get('/api/governance/oversight').set('authorization', first); expect(response.status).toBe(200); expect(response.body.dashboard).toMatchObject({ totalProjects: 2, totalBudgetsApproved: 1, totalProcurementStagesPending: 1 }); expect(response.body.dashboard.escalations.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('creates and updates shared records with server-side system authorization and owner checks', async () => {
+    const admin = `Bearer ${await token('admin@gw.test')}`; const student = `Bearer ${await token('student@gw.test')}`; const teacher = `Bearer ${await token('teacher@gw.test')}`;
+    expect((await request(app).post('/api/shared-records').send({})).status).toBe(401);
+    expect((await request(app).get('/api/shared-records?systemSlug=innovation-incubation')).status).toBe(401);
+    const created = await request(app).post('/api/shared-records').set('authorization', admin).send({ systemSlug: 'innovation-incubation', recordKind: 'idea', entityKey: 'idea-shared-001', title: 'Shared student idea', status: 'submitted', nextAction: 'Technology review', deadlineAt: '2026-12-30T00:00:00.000Z', evidenceRefs: ['attachment:demo-file'] });
+    expect(created.status, JSON.stringify(created.body)).toBe(201); expect(created.body.record.ownerId).toBe('p-admin'); expect(created.body.record.version).toBe(1);
+    const listed = await request(app).get('/api/shared-records?systemSlug=innovation-incubation').set('authorization', admin); expect(listed.status).toBe(200); expect(listed.body.records).toHaveLength(1);
+    expect((await request(app).get('/api/shared-records?systemSlug=finance-administration').set('authorization', student)).status).toBe(403);
+    const departmentSpoof = await request(app).post('/api/shared-records').set('authorization', student).send({ systemSlug: 'innovation-incubation', recordKind: 'idea', entityKey: 'idea-shared-spoof', title: 'Department spoof attempt', status: 'submitted', nextAction: 'Review', responsibleDepartment: 'Finance' }); expect(departmentSpoof.status).toBe(403);
+    const updated = await request(app).patch(`/api/shared-records/${created.body.record.id}`).set('authorization', admin).send({ title: 'Updated shared student idea', status: 'under-review', nextAction: 'Await technical review', expectedVersion: 1, evidenceRefs: ['attachment:demo-file', 'record:case-123'] });
+    expect(updated.status, JSON.stringify(updated.body)).toBe(200); expect(updated.body.record.version).toBe(2); expect(repo.audits.filter(audit => audit.entity === 'shared-record' && audit.entityId === created.body.record.id)).toHaveLength(2);
+    const stale = await request(app).patch(`/api/shared-records/${created.body.record.id}`).set('authorization', admin).send({ title: 'Stale update attempt', status: 'submitted', nextAction: 'Review', expectedVersion: 1, evidenceRefs: [] }); expect(stale.status).toBe(409);
+    const teacherRecord = await request(app).post('/api/shared-records').set('authorization', teacher).send({ systemSlug: 'innovation-incubation', recordKind: 'idea', entityKey: 'idea-teacher-owned', title: 'Teacher-owned shared idea', status: 'open', nextAction: 'Review' });
+    expect(teacherRecord.status).toBe(201);
+    const adminUpdate = await request(app).patch(`/api/shared-records/${teacherRecord.body.record.id}`).set('authorization', admin).send({ title: 'Administrator updated idea', status: 'in-review', nextAction: 'Continue review', expectedVersion: 1, evidenceRefs: [] });
+    expect(adminUpdate.status, JSON.stringify(adminUpdate.body)).toBe(200); expect(adminUpdate.body.record.version).toBe(2); expect(adminUpdate.body.record.ownerId).toBe('p-teacher');
+  });
+
+  it('records an audited, idempotent cross-system handoff and notifies the target owner only when action is required', async () => {
+    const admin = `Bearer ${await token('admin@gw.test')}`;
+    const create = async (systemSlug: string, recordKind: string, entityKey: string, title: string) => {
+      const response = await request(app).post('/api/shared-records').set('authorization', admin).send({ systemSlug, recordKind, entityKey, title, status: 'open', nextAction: 'Review handoff' });
+      expect(response.status, JSON.stringify(response.body)).toBe(201); return response.body.record;
+    };
+    const source = await create('innovation-incubation', 'idea', 'handoff-idea-1', 'Handoff source idea');
+    const target = await create('procurement-management', 'procurement', 'handoff-procurement-1', 'Handoff procurement record');
+    const sameSystem = await create('innovation-incubation', 'request', 'handoff-idea-2', 'Same system record');
+    const otherSource = await create('project-accountability', 'project', 'handoff-project-1', 'Second handoff source');
+    const otherTarget = await create('finance-administration', 'request', 'handoff-finance-1', 'Finance handoff target');
+    const auth = { authorization: admin, 'Idempotency-Key': 'transfer-key-0001' };
+    expect((await request(app).post(`/api/shared-records/${source.id}/handoffs`).set(auth).send({ targetSharedRecordId: sameSystem.id, relationship: 'same-system-link' })).status).toBe(400);
+    const created = await request(app).post(`/api/shared-records/${source.id}/handoffs`).set(auth).send({ targetSharedRecordId: target.id, relationship: 'requests-procurement', actionRequired: true });
+    expect(created.status, JSON.stringify(created.body)).toBe(201); expect(created.body.handoff.status).toBe('action-required'); expect(created.body.handoff.recipientId).toBe('p-admin');
+    expect(repo.notifications.filter(note => note.entityType === 'shared-record-handoff' && note.entityId === created.body.handoff.id)).toHaveLength(1);
+    expect(repo.audits.filter(audit => audit.entity === 'shared-record-handoff' && audit.entityId === created.body.handoff.id)).toHaveLength(1);
+    const duplicatePair = await request(app).post(`/api/shared-records/${source.id}/handoffs`).set('authorization', admin).set('Idempotency-Key', 'transfer-key-0002').send({ targetSharedRecordId: target.id, relationship: 'requests-procurement' }); expect(duplicatePair.status).toBe(409);
+    const duplicateKey = await request(app).post(`/api/shared-records/${otherSource.id}/handoffs`).set('authorization', admin).set('Idempotency-Key', 'transfer-key-0001').send({ targetSharedRecordId: otherTarget.id, relationship: 'sends-finance-request' }); expect(duplicateKey.status).toBe(409);
+    const noAction = await request(app).post(`/api/shared-records/${otherSource.id}/handoffs`).set('authorization', admin).set('Idempotency-Key', 'transfer-key-0003').send({ targetSharedRecordId: otherTarget.id, relationship: 'sends-finance-request', actionRequired: false }); expect(noAction.status).toBe(201); expect(noAction.body.handoff.status).toBe('transferred');
+    expect(repo.notifications.filter(note => note.entityType === 'shared-record-handoff')).toHaveLength(1);
+  });
+
+  it('rolls back shared records and handoffs when audit or required notification persistence fails', async () => {
+    const admin = `Bearer ${await token('admin@gw.test')}`;
+    const originalAudit = repo.audit.bind(repo);
+    repo.audit = async () => { throw new Error('simulated audit failure'); };
+    const failedCreate = await request(app).post('/api/shared-records').set('authorization', admin).send({ systemSlug: 'innovation-incubation', recordKind: 'idea', entityKey: 'rollback-audit-001', title: 'Audit rollback test', status: 'open', nextAction: 'Review' });
+    expect(failedCreate.status).toBe(500); expect(repo.sharedRecords.size).toBe(0); expect(repo.audits).toHaveLength(0);
+    repo.audit = originalAudit;
+
+    const create = async (systemSlug: string, recordKind: string, entityKey: string, title: string) => {
+      const response = await request(app).post('/api/shared-records').set('authorization', admin).send({ systemSlug, recordKind, entityKey, title, status: 'open', nextAction: 'Review' });
+      expect(response.status, JSON.stringify(response.body)).toBe(201); return response.body.record;
+    };
+    const source = await create('innovation-incubation', 'idea', 'rollback-handoff-source', 'Rollback handoff source');
+    const target = await create('procurement-management', 'procurement', 'rollback-handoff-target', 'Rollback handoff target');
+    const auditCount = repo.audits.length;
+    repo.notify = async () => { throw new Error('simulated notification failure'); };
+    const failedHandoff = await request(app).post(`/api/shared-records/${source.id}/handoffs`).set('authorization', admin).set('Idempotency-Key', 'rollback-key-0001').send({ targetSharedRecordId: target.id, relationship: 'requires-procurement', actionRequired: true });
+    expect(failedHandoff.status).toBe(500); expect(repo.sharedHandoffs).toHaveLength(0); expect(repo.audits).toHaveLength(auditCount); expect(repo.notifications).toHaveLength(0);
+  });
+
 });

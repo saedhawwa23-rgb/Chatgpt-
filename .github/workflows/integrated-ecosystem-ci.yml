@@ -1,0 +1,14 @@
+name: Integrated ecosystem branch checks
+
+on:
+  push:
+    branches:
+      - feature/integrated-ecosystem
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reusable-checks:
+    uses: ./.github/workflows/reusable-checks.yml

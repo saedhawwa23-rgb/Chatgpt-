@@ -12,6 +12,7 @@ import { registerSession7Routes } from './session7.js';
 import { registerSession8Routes } from './session8.js';
 import { registerPhase2Routes } from './phase2.js';
 import { registerAttachmentRoutes } from './attachmentRoutes.js';
+import { registerSharedRecordRoutes } from './sharedRecords.js';
 
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
@@ -134,6 +135,10 @@ export function createApp(repo: Repository) {
   app.post('/auth/login', async (req, res) => { try { const { email, password } = loginSchema.parse(req.body); const person = await repo.findPersonByEmail(email); if (!person || !person.active || !(await verifyPassword(password, person.passwordHash))) return res.status(401).json({ error: 'Invalid credentials' }); return res.json({ accessToken: await issueToken(person), user: { id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel, department: person.department } }); } catch (error) { return respondError(res, error); } });
   app.post('/auth/register/student', async (req, res) => { let allowed: boolean; try { if (process.env.NODE_ENV === 'production' && !redis) return res.status(503).json({ error: 'Registration is temporarily unavailable. Please try again shortly.' }); allowed = await allowRegistration(req); } catch (error) { console.error('Student registration rate-limit service unavailable:', error); return res.status(503).json({ error: 'Registration is temporarily unavailable. Please try again shortly.' }); } if (!allowed) return res.status(429).json({ error: 'Registration limit reached. Please try again later.' }); try { const input = studentRegistrationSchema.parse(req.body); if (await repo.findPersonByEmail(input.email)) return res.status(409).json({ error: 'An account with this email already exists' }); const person = await repo.createPerson({ email: input.email.toLowerCase(), name: input.name, passwordHash: await hashPassword(input.password), roles: ['student'], approvalLevel: 0 }); return res.status(201).json({ accessToken: await issueToken(person), user: { id: person.id, email: person.email, name: person.name, roles: ['student'], approvalLevel: 0 } }); } catch (error) { if (error instanceof Error && 'code' in error && (error as { code?: string }).code === '23505') return res.status(409).json({ error: 'An account with this email already exists' }); return respondError(res, error); } });
   app.use('/api', auth);
+  registerSharedRecordRoutes(app, repo, {
+    canAccessSystem: (user, systemSlug) => Boolean(canonicalSlugToDefinition[systemSlug]) && can(user, moduleRoleAllowlist[systemSlug] ?? []),
+    canReadSystemRecord: (user, systemSlug, ownerId) => canReadCase(user, systemSlug, ownerId)
+  });
   registerAttachmentRoutes(app, repo, can, canReadCase, roleForModule);
   registerSession7Routes(app, repo);
   registerSession8Routes(app, repo);

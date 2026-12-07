@@ -6,10 +6,12 @@ import { domainSystemDefinitions } from '../src/types.js';
 const migrationPath = fileURLToPath(new URL('../../db/006_domain_cases.sql', import.meta.url));
 const workflowMigrationPath = fileURLToPath(new URL('../../db/007_domain_workflow_configuration.sql', import.meta.url));
 const startupMigrationPath = fileURLToPath(new URL('../../db/011_startup_fixes.sql', import.meta.url));
+const sharedRecordMigrationPath = fileURLToPath(new URL('../../db/015_shared_record_model.sql', import.meta.url));
 const repositoryPath = fileURLToPath(new URL('../src/repository.ts', import.meta.url));
 const migration = readFileSync(migrationPath, 'utf8');
 const workflowMigration = readFileSync(workflowMigrationPath, 'utf8');
 const startupMigration = readFileSync(startupMigrationPath, 'utf8');
+const sharedRecordMigration = readFileSync(sharedRecordMigrationPath, 'utf8');
 const repository = readFileSync(repositoryPath, 'utf8');
 
 describe('domain migration security and integration intent', () => {
@@ -53,5 +55,19 @@ describe('domain migration security and integration intent', () => {
     expect(startupMigration).toContain('FROM PUBLIC, anon, authenticated, service_role');
     expect(repository).toContain('async createStartup');
     expect(repository).toContain('async transitionStartup');
+  });
+  it('defines shared project, idea, request, task, contract and procurement references with required metadata', () => {
+    for (const kind of ['project', 'idea', 'request', 'task', 'contract', 'procurement']) expect(sharedRecordMigration).toContain(`'${kind}'`);
+    for (const column of ['owner_person_id', 'responsible_department', 'status', 'next_action', 'deadline_at', 'delay_reason', 'evidence_refs']) expect(sharedRecordMigration).toContain(column);
+    expect(sharedRecordMigration).toContain('UNIQUE (system_slug, record_kind, entity_key)');
+  });
+  it('requires a unique idempotency key per append-only handoff and denies client table access', () => {
+    expect(sharedRecordMigration).toContain('idempotency_key text NOT NULL');
+    expect(sharedRecordMigration).toContain('UNIQUE (source_shared_record_id, target_shared_record_id)');
+    expect(sharedRecordMigration).toContain('ALTER TABLE public.gw_shared_record ENABLE ROW LEVEL SECURITY');
+    expect(sharedRecordMigration).toContain('ALTER TABLE public.gw_shared_record_handoff ENABLE ROW LEVEL SECURITY');
+    expect(sharedRecordMigration).toContain('FROM PUBLIC, anon, authenticated, service_role');
+    expect(sharedRecordMigration).toContain('BEFORE UPDATE OR DELETE ON public.gw_shared_record_handoff');
+    expect(sharedRecordMigration).toContain('BEFORE TRUNCATE ON public.gw_shared_record_handoff');
   });
 });
