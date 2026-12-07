@@ -83,6 +83,19 @@ describe('authenticated persistent attachments', () => {
     expect(repo.attachments.size).toBe(0);
   });
 
+  it('blocks listing and upload for idea attachments until malware scanning is approved', async () => {
+    const student = await bearer('student@gw.test');
+    await repo.createDomainCase({ systemSlug: 'innovation-incubation', caseKey: 'idea-scan-gated', title: 'Scan-gated idea', data: {}, ownerId: 'p-student' });
+    const path = '/api/attachments/cases/innovation-incubation/idea-scan-gated';
+    const listed = await request(app).get(path).set('authorization', student);
+    expect(listed.status).toBe(409); expect(listed.body.error).toMatch(/malware scanning/i);
+    const uploaded = await upload(path, student, Buffer.from('%PDF-1.7\nidea'), 'idea.pdf', 'application/pdf', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    expect(uploaded.status).toBe(409); expect(repo.attachments.size).toBe(0);
+    const seeded = await repo.createAttachment({ resourceType: 'case', resourceKey: 'idea-scan-gated', resourceQualifier: 'innovation-incubation', fileName: 'held.pdf', contentType: 'application/pdf', byteSize: 12, contentHash: 'held-content-hash', uploadedBy: 'p-student', idempotencyKey: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', content: Buffer.from('%PDF-1.7 held') });
+    const downloaded = await request(app).get(`/api/attachments/${seeded.id}/download`).set('authorization', student);
+    expect(downloaded.status).toBe(409); expect(downloaded.body.error).toMatch(/malware scanning/i);
+  });
+
   it('retries idempotently without duplicate bytes and rejects using that retry key for a different payload', async () => {
     const teacher = await bearer('teacher@gw.test');
     const pdf = Buffer.from('%PDF-1.7\nretry-safe');

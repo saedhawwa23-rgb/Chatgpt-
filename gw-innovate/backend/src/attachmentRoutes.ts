@@ -30,6 +30,7 @@ export function registerAttachmentRoutes(app: Express, repo: Repository, can: (u
       const system = resource.resourceQualifier ? canonicalSlugToDefinition[resource.resourceQualifier] : undefined;
       if (!system) return { ok: false, status: 404, message: 'Institutional system not found' };
       if (!can(user, moduleRoleAllowlist[system.slug] ?? [])) return { ok: false, status: 403, message: 'Institutional permission denied' };
+      if (system.slug === 'innovation-incubation') return { ok: false, status: 409, message: 'Idea attachments are disabled until malware scanning and release controls are approved. [INSTITUTIONAL CONFIRMATION REQUIRED]' };
       const row = await repo.getDomainCase(system.slug, resource.resourceKey);
       if (!row || !canReadCase(user, system.slug, row.ownerId)) return { ok: false, status: 404, message: 'Case not found' };
       return { ok: true, resource };

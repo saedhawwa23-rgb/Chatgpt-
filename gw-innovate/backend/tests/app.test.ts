@@ -19,7 +19,7 @@ const people: Person[] = [
   { id: 'p-hub-founder', email: 'hub-founder@gw.test', name: 'Hub Admin Founder', passwordHash: '', roles: ['student', 'second_leader'], approvalLevel: 2, active: true }
 ];
 async function token(email: string) { const login = await request(app).post('/auth/login').send({ email, password: 'password-123' }); return login.body.accessToken as string; }
-function dataFor(system: typeof domainSystemDefinitions[number]) { return Object.fromEntries(system.fields.filter(field => field.required).map(field => [field.key, field.kind === 'number' ? 12 : field.kind === 'choice' ? field.options![0] : field.kind === 'date' ? '2026-12-31' : `Test ${field.label}`])); }
+function dataFor(system: typeof domainSystemDefinitions[number]) { const data = Object.fromEntries(system.fields.filter(field => field.required).map(field => [field.key, field.kind === 'number' ? 12 : field.kind === 'choice' ? field.options![0] : field.kind === 'date' ? '2026-12-31' : `Test ${field.label}`])); return system.slug === 'innovation-incubation' ? { ...data, teamMembers: 'p-student', departments: 'Engineering' } : data; }
 async function markFeasible(idea: { caseKey: string; id: string }, submittedBy = 'p-student') { await repo.createTechnologyReview({ ideaCaseId: idea.id, ideaKey: idea.caseKey, submittedBy }); await repo.decideTechnologyReview({ ideaKey: idea.caseKey, reviewerId: 'p-teacher', decision: 'technically_feasible', comments: 'Synthetic test fixture approved for technical feasibility.' }); }
 
 beforeEach(async () => { repo = new TestRepository(); for (const person of people) repo.people.set(person.id, { ...person, passwordHash: await hashPassword('password-123') }); app = createApp(repo); });
@@ -59,6 +59,24 @@ describe('GW INNOVATE authenticated institutional API', () => {
     expect((await request(app).post('/api/modules/project-accountability/records').set('authorization', `Bearer ${teacherToken}`).send({ key: 'role-revoked', payload: { synthetic: true } })).status).toBe(403);
   });
   it('keeps existing project and idea CRUD permission checks operational', async () => { const accessToken = await token('teacher@gw.test'); const project = await request(app).post('/api/modules/project-accountability/records').set('authorization', `Bearer ${accessToken}`).send({ key: 'project-test-only', payload: { title: 'Synthetic project', status: 'test' } }); const idea = await request(app).post('/api/modules/innovation-and-incubation/records').set('authorization', `Bearer ${accessToken}`).send({ key: 'idea-test-only', payload: { title: 'Synthetic idea', status: 'test' } }); expect(project.status).toBe(201); expect(idea.status).toBe(201); expect((await request(app).get('/api/modules/finance-administration/records').set('authorization', `Bearer ${accessToken}`)).status).toBe(403); });
+  it('requires team and department data for idea submission and exposes only owned technical-review status to students', async () => {
+    const student = `Bearer ${await token('student@gw.test')}`; const otherStudent = `Bearer ${await token('hub-founder@gw.test')}`;
+    const incomplete = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', student).send({ title: 'Incomplete idea', data: { problem: 'Broken irrigation', proposedSolution: 'Sensor-controlled watering', lifecycleStage: 'Idea Submission' } });
+    expect(incomplete.status).toBe(201);
+    const rejected = await request(app).post(`/api/systems/innovation-incubation/cases/${incomplete.body.case.caseKey}/submit`).set('authorization', student).send({ expectedVersion: 1 });
+    expect(rejected.status).toBe(400); expect(rejected.body.error).toMatch(/teamMembers/);
+    const complete = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', student).send({ title: 'Complete idea', data: { problem: 'Water waste', proposedSolution: 'Moisture sensor control', lifecycleStage: 'Idea Submission', teamMembers: 'p-student', departments: 'Engineering' } });
+    expect(complete.status).toBe(201);
+    const submitted = await request(app).post(`/api/systems/innovation-incubation/cases/${complete.body.case.caseKey}/submit`).set('authorization', student).send({ expectedVersion: 1 });
+    expect(submitted.status).toBe(200);
+    const dashboard = await request(app).get('/api/innovation/ideas/dashboard').set('authorization', student);
+    expect(dashboard.status).toBe(200); expect(dashboard.body.ideas).toHaveLength(2); expect(dashboard.body.ideas.find((idea: { caseKey: string }) => idea.caseKey === complete.body.case.caseKey)).toMatchObject({ studentStatus: 'Under review' }); expect(dashboard.body.ideas.find((idea: { caseKey: string }) => idea.caseKey === incomplete.body.case.caseKey)).toMatchObject({ studentStatus: 'Draft' });
+    expect((await request(app).get('/api/innovation/ideas/dashboard').set('authorization', otherStudent)).body.ideas).toHaveLength(0);
+    expect((await request(app).get('/api/innovation/ideas/dashboard').set('authorization', `Bearer ${await token('teacher@gw.test')}`)).status).toBe(403);
+    await repo.decideTechnologyReview({ ideaKey: complete.body.case.caseKey, reviewerId: 'p-teacher', decision: 'needs_revision', comments: 'Clarify the test context.' });
+    const revised = await request(app).get('/api/innovation/ideas/dashboard').set('authorization', student);
+    expect(revised.body.ideas[0].studentStatus).toBe('Revision requested');
+  });
   it('enforces strict procurement role gates and sequential stage checks', async () => { const third = await token('third@gw.test'); const first = await token('first@gw.test'); const procurement = await token('procurement@gw.test'); const created = await request(app).post('/api/procurement/requisitions').set('authorization', `Bearer ${third}`).send({ key: 'req-001', title: 'Lab equipment', justification: 'Replace unsafe laboratory equipment for the next teaching term', amount: 1200, currency: 'USD' }); expect(created.status).toBe(201); const denied = await request(app).patch('/api/procurement/requisitions/req-001/stage').set('authorization', `Bearer ${first}`).send({ stage: 'specification', expectedVersion: 1 }); expect(denied.status).toBe(403); const skipped = await request(app).patch('/api/procurement/requisitions/req-001/stage').set('authorization', `Bearer ${procurement}`).send({ stage: 'budget-check', expectedVersion: 1 }); expect(skipped.status).toBe(400); const incomplete = await request(app).patch('/api/procurement/requisitions/req-001/stage').set('authorization', `Bearer ${procurement}`).send({ stage: 'specification', expectedVersion: 1 }); expect(incomplete.status).toBe(409); });
   it('walks a procurement request through all 12 business stages and audits every transition', async () => {
     const third = await token('third@gw.test'); const procurement = await token('procurement@gw.test'); const finance = await token('finance@gw.test'); const second = await token('second@gw.test'); const first = await token('first@gw.test');
@@ -276,7 +294,7 @@ describe('GW INNOVATE authenticated institutional API', () => {
 
   it('creates an audited Technology Review queue and blocks incubation until feasible', async () => {
     const student = `Bearer ${await token('student@gw.test')}`; const teacher = `Bearer ${await token('teacher@gw.test')}`;
-    const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', student).send({ title: 'Technology review idea', data: { problem: 'Water waste', proposedSolution: 'Smart irrigation', lifecycleStage: 'Validation' } }); expect(idea.status).toBe(201);
+    const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', student).send({ title: 'Technology review idea', data: { problem: 'Water waste', proposedSolution: 'Smart irrigation', lifecycleStage: 'Validation', teamMembers: 'p-student', departments: 'Engineering' } }); expect(idea.status).toBe(201);
     const submitted = await request(app).post(`/api/systems/innovation-incubation/cases/${idea.body.case.caseKey}/submit`).set('authorization', student).send({ expectedVersion: 1 }); expect(submitted.status).toBe(200);
     expect((await request(app).get('/api/technology/reviews').set('authorization', student)).status).toBe(403);
     const queue = await request(app).get('/api/technology/reviews').set('authorization', teacher); expect(queue.status).toBe(200); expect(queue.body.reviews[0].decision).toBe('pending');
