@@ -66,3 +66,12 @@ Session 3 adds Finance budget requests, budget decisions, expenditure records, p
 The core logic is locally tested at **41/41** backend tests. Fresh CI verification remains required after the feature commit for PostgreSQL security assertions and Android compilation. Exact institution-specific financial thresholds, approver assignments, external accounting integrations, and non-in-app notification providers remain unverified.
 
 Session 3 CI completed successfully in run [`47363711745`](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47363711745) for commit [`9519e45`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/9519e455fa2ccdbac2990dfdc84ce5b571d6e2d7). The run passed backend/web/mobile checks, fresh PostgreSQL migrations 001–007 and security assertions, and Android release compilation. No live Supabase migration occurred.
+
+
+## 2026-12-07 Phase A — current-main integration correction
+
+This entry supersedes any older schema-count, migration-pending, or feature-branch statements above where they conflict with the current repository state. Current `main` is `52bc78db659ff288da58b978c91c09c90c79a294`; CI run [47898648302](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/47898648302) passed on that exact commit. Its fresh PostgreSQL job applied migrations 001–014 and passed security assertions and the PostgreSQL analytics integration test. This is CI evidence, not a live migration or authenticated production integration test.
+
+The last recorded live Supabase verification remains dated 2026-12-02. Later feature and migration changes, including attachment and registration work, do not inherit that live verification. Current live status of those later schema objects, attachment storage/bucket policies, malware scanning, and production API behavior is **UNVERIFIED** unless separately evidenced. No credentials were used and no live Supabase operation was performed in this audit.
+
+The current main-head CI run also passed backend, web, mobile and Android release-build jobs. It does not demonstrate physical-device behavior, accessibility conformance, backup restoration, external message delivery, malware scanning, or real-time messaging. For service decisions and further scope, see [`PHASE_A_AUDIT.md`](PHASE_A_AUDIT.md). No deployment or merge was performed.
