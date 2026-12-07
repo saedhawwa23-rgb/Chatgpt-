@@ -21,6 +21,13 @@ test('mobile client exposes authenticated navigation and core case actions', () 
   }
 });
 
+test('student Innovation & Incubation view uses the server-owned dashboard and shows returned statuses', () => {
+  assert.match(app, /system\?\.slug === 'innovation-incubation' && user\.roles\.includes\('student'\)/);
+  assert.ok(app.includes("'/api/innovation/ideas/dashboard'"));
+  for (const label of ['studentStatus', 'nextStep', 'Register an idea', 'Idea key:']) assert.ok(app.includes(label), `expected student dashboard element: ${label}`);
+  assert.match(app, /Incubation decisions and idea attachments are not available in this view/);
+});
+
 test('mobile client exposes domain-specific procurement lifecycle controls', () => {
   for (const label of ['/api/procurement/requisitions', 'expectedVersion', 'Advance to', '12-stage lifecycle', 'stage.status', 'budgetReference', 'purchaseOrderReference']) {
     assert.match(app, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
