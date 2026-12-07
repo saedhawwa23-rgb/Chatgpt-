@@ -1,0 +1,96 @@
+name: Apply GW INNOVATE attachment migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_live_migration:
+        description: Apply and verify db/012_persistent_attachments.sql on the main database
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main' && inputs.confirm_live_migration == true
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Apply migration 012 and verify the attachment table
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DATABASE_URL:-}" ]]; then
+            echo "::error::The repository DATABASE_URL secret is not configured."
+            exit 1
+          fi
+
+          already_present="$(psql "$DATABASE_URL" --no-psqlrc --set ON_ERROR_STOP=1 --tuples-only --no-align --command "SELECT to_regclass('public.gw_attachment') IS NOT NULL")"
+          if [[ "$already_present" == "t" ]]; then
+            echo "gw_attachment already exists; verifying its migration state."
+          else
+            psql "$DATABASE_URL" --no-psqlrc --set ON_ERROR_STOP=1 --file gw-innovate/db/012_persistent_attachments.sql
+          fi
+
+          psql "$DATABASE_URL" --no-psqlrc --set ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE role_name text;
+          BEGIN
+            IF to_regclass('public.gw_attachment') IS NULL THEN
+              RAISE EXCEPTION 'public.gw_attachment was not created';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relname = 'gw_attachment' AND c.relrowsecurity
+            ) THEN
+              RAISE EXCEPTION 'row-level security is not enabled on public.gw_attachment';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'gw_attachment' AND column_name = 'content'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'gw_attachment' AND column_name = 'content_hash'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'gw_attachment' AND column_name = 'uploaded_by'
+            ) OR NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'gw_attachment' AND column_name = 'idempotency_key'
+            ) THEN
+              RAISE EXCEPTION 'required attachment content or ownership metadata columns are missing';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname = 'public' AND indexname = 'gw_attachment_parent_created_idx'
+            ) THEN
+              RAISE EXCEPTION 'attachment parent lookup index is missing';
+            END IF;
+            FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+              IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) AND (
+                has_table_privilege(role_name, 'public.gw_attachment', 'SELECT') OR
+                has_table_privilege(role_name, 'public.gw_attachment', 'INSERT') OR
+                has_table_privilege(role_name, 'public.gw_attachment', 'UPDATE') OR
+                has_table_privilege(role_name, 'public.gw_attachment', 'DELETE')
+              ) THEN
+                RAISE EXCEPTION 'direct client access remains for role %', role_name;
+              END IF;
+            END LOOP;
+          END $$;
+
+          SELECT 'verified: gw_attachment exists; RLS enabled; content, hash, uploader and idempotency metadata present; parent index present; direct client-role CRUD revoked' AS migration_result;
+          SQL
