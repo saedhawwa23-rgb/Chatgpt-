@@ -1,6 +1,7 @@
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { Redis } from '@upstash/redis';
 import { z } from 'zod';
 import { hashPassword, issueToken, verifyPassword, verifyToken } from './auth.js';
 import { Person, Repository } from './repository.js';
@@ -14,7 +15,10 @@ import { registerAttachmentRoutes } from './attachmentRoutes.js';
 
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
-const loginSchema = z.object({ email: z.string().email(), password: z.string().min(8) });
+const loginSchema = z.object({ email: z.string().trim().email().max(254), password: z.string().min(8).max(128) });
+const studentRegistrationSchema = z.object({ name: z.string().trim().min(2).max(160), email: z.string().trim().email().max(254), password: z.string().min(12).max(128) }).strict();
+const staffRoles = ['teacher', 'finance', 'procurement', 'lab_manager', 'second_leader', 'third_dean', 'first_dean'] as const;
+const staffCreationSchema = z.object({ email: z.string().trim().email().max(254), name: z.string().trim().min(2).max(160), password: z.string().min(12).max(128), roles: z.array(z.enum(staffRoles)).min(1).max(staffRoles.length), approvalLevel: z.number().int().min(0).max(3).default(0), department: z.string().trim().min(1).max(160).optional() }).strict();
 const recordSchema = z.object({ key: z.string().min(1).max(120), payload: z.record(z.string(), z.unknown()) });
 const transitionSchema = z.object({ stage: z.enum(procurementStages), expectedVersion: z.number().int().positive().optional() }).passthrough();
 const caseInputSchema = z.object({ title: z.string().trim().min(3).max(160), data: z.record(z.string(), z.unknown()) }).strict();
@@ -44,7 +48,7 @@ const roleForModule: Record<string, string[]> = {
   'leadership-governance': ['first_dean', 'second_leader', 'third_dean'], 'project-accountability': ['first_dean', 'second_leader', 'third_dean', 'teacher'],
   'finance-administration': ['first_dean', 'second_leader', 'finance'], 'procurement-management': ['first_dean', 'second_leader', 'third_dean', 'procurement'],
   'supplier-and-market-intelligence': ['procurement', 'finance', 'second_leader'], 'technology-department': ['admin', 'second_leader'], 'innovation-and-incubation': ['first_dean', 'second_leader', 'third_dean', 'teacher', 'student'],
-  'student-and-teacher-network': ['teacher', 'third_dean', 'student'], 'research-and-laboratories': ['teacher', 'third_dean', 'second_leader'], 'project-resource-management': ['teacher', 'procurement', 'second_leader'],
+  'student-and-teacher-network': ['teacher', 'third_dean', 'student'], 'research-and-laboratories': ['teacher', 'lab_manager', 'third_dean', 'second_leader'], 'project-resource-management': ['teacher', 'procurement', 'second_leader'],
   'contracts-and-partnerships': ['first_dean', 'second_leader', 'finance'], 'startup-and-business-hub': ['first_dean', 'second_leader', 'teacher'], 'industry-and-opportunities': ['second_leader', 'teacher'],
   'communication-and-reporting': ['first_dean', 'second_leader', 'third_dean', 'teacher'], 'analytics-and-transparency': ['first_dean', 'second_leader', 'third_dean']
 };
@@ -93,9 +97,29 @@ function validateDomainData(fields: DomainField[], data: Record<string, unknown>
 }
 
 export function createApp(repo: Repository) {
-  const app = express(); app.use(cors()); app.use(express.json());
+  const app = express(); app.use(cors()); app.use(express.json({ limit: '32kb' }));
+  const registrationCounts = new Map<string, { count: number; expiresAt: number }>();
+  let redis: Redis | null = null;
+  if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) redis = new Redis({ url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN });
+  const allowRegistration = async (req: Request) => {
+    const windowSeconds = 60 * 60;
+    const identity = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `gw:student-registration:${createHmac('sha256', process.env.GW_JWT_SECRET ?? 'local-rate-limit').update(identity).digest('hex')}`;
+    if (redis) {
+      const count = await redis.incr(key);
+      if (count === 1) await redis.expire(key, windowSeconds);
+      return count <= 10;
+    }
+    const now = Date.now();
+    for (const [item, value] of registrationCounts) if (value.expiresAt <= now) registrationCounts.delete(item);
+    const current = registrationCounts.get(key);
+    if (!current || current.expiresAt <= now) { registrationCounts.set(key, { count: 1, expiresAt: now + windowSeconds * 1000 }); return true; }
+    current.count += 1;
+    return current.count <= 10;
+  };
   const auth = async (req: Request, res: Response, next: NextFunction) => { try { const header = req.header('authorization'); if (!header?.startsWith('Bearer ')) return res.status(401).json({ error: 'Bearer authentication required' }); const tokenUser = await verifyToken(header.slice(7)); const person = await repo.findPersonById(tokenUser.id); if (!person?.active) return res.status(401).json({ error: 'Account inactive' }); req.user = { id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel, department: person.department }; next(); } catch { return res.status(401).json({ error: 'Invalid or expired access token' }); } };
   const requireRoles = (...roles: string[]) => (req: Request, res: Response, next: NextFunction) => { if (!req.user || !can(req.user, roles)) return res.status(403).json({ error: 'Institutional permission denied' }); next(); };
+  const requireFirstDean = (req: Request, res: Response, next: NextFunction) => { if (!req.user?.roles.includes('first_dean')) return res.status(403).json({ error: 'First Dean permission required' }); next(); };
   const getAuthorizedSystem = (req: Request, res: Response) => {
     const slug = Array.isArray(req.params.system) ? req.params.system[0] : req.params.system;
     const definition = canonicalSlugToDefinition[slug];
@@ -108,13 +132,14 @@ export function createApp(repo: Repository) {
 
   app.get('/health', (_req, res) => res.json({ service: 'gw-innovate-api', status: 'ready', version: '0.2.0', persistence: 'postgresql' }));
   app.post('/auth/login', async (req, res) => { try { const { email, password } = loginSchema.parse(req.body); const person = await repo.findPersonByEmail(email); if (!person || !person.active || !(await verifyPassword(password, person.passwordHash))) return res.status(401).json({ error: 'Invalid credentials' }); return res.json({ accessToken: await issueToken(person), user: { id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel, department: person.department } }); } catch (error) { return respondError(res, error); } });
+  app.post('/auth/register/student', async (req, res) => { let allowed: boolean; try { if (process.env.NODE_ENV === 'production' && !redis) return res.status(503).json({ error: 'Registration is temporarily unavailable. Please try again shortly.' }); allowed = await allowRegistration(req); } catch (error) { console.error('Student registration rate-limit service unavailable:', error); return res.status(503).json({ error: 'Registration is temporarily unavailable. Please try again shortly.' }); } if (!allowed) return res.status(429).json({ error: 'Registration limit reached. Please try again later.' }); try { const input = studentRegistrationSchema.parse(req.body); if (await repo.findPersonByEmail(input.email)) return res.status(409).json({ error: 'An account with this email already exists' }); const person = await repo.createPerson({ email: input.email.toLowerCase(), name: input.name, passwordHash: await hashPassword(input.password), roles: ['student'], approvalLevel: 0 }); return res.status(201).json({ accessToken: await issueToken(person), user: { id: person.id, email: person.email, name: person.name, roles: ['student'], approvalLevel: 0 } }); } catch (error) { if (error instanceof Error && 'code' in error && (error as { code?: string }).code === '23505') return res.status(409).json({ error: 'An account with this email already exists' }); return respondError(res, error); } });
   app.use('/api', auth);
   registerAttachmentRoutes(app, repo, can, canReadCase, roleForModule);
   registerSession7Routes(app, repo);
   registerSession8Routes(app, repo);
   registerPhase2Routes(app, repo);
   app.get('/api/me', async (req, res) => res.json({ user: req.user }));
-  app.post('/api/admin/users', requireRoles('admin', 'first_dean'), async (req, res) => { try { const input = z.object({ email: z.string().email(), name: z.string().min(2), password: z.string().min(12), roles: z.array(z.string().min(2)).min(1), approvalLevel: z.number().int().min(0).max(3).default(0), department: z.string().trim().min(1).max(160).optional() }).parse(req.body); const person = await repo.createPerson({ email: input.email, name: input.name, passwordHash: await hashPassword(input.password), roles: input.roles, approvalLevel: input.approvalLevel, department: input.department }); await repo.audit(req.user!.id, 'create-user', 'person', person.id); return res.status(201).json({ id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel, department: person.department }); } catch (error) { return respondError(res, error); } });
+  app.post('/api/admin/users', requireFirstDean, async (req, res) => { try { const input = staffCreationSchema.parse(req.body); if (await repo.findPersonByEmail(input.email)) return res.status(409).json({ error: 'An account with this email already exists' }); const person = await repo.createPerson({ email: input.email.toLowerCase(), name: input.name, passwordHash: await hashPassword(input.password), roles: input.roles, approvalLevel: input.approvalLevel, department: input.department }); await repo.audit(req.user!.id, 'create-user', 'person', person.id); return res.status(201).json({ id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel, department: person.department }); } catch (error) { if (error instanceof Error && 'code' in error && (error as { code?: string }).code === '23505') return res.status(409).json({ error: 'An account with this email already exists' }); return respondError(res, error); } });
 
   const systemsResponse = (user: AuthUser) => ({ systems: domainSystemDefinitions.map((system, index) => ({ id: `gw-${String(index + 1).padStart(2, '0')}`, ...system, status: 'PARTIALLY_IMPLEMENTED', workflowStatus: 'configuration-required', available: can(user, moduleRoleAllowlist[system.slug] ?? []) || (system.slug === 'industry-opportunities' && user.roles.includes('student')) || (system.slug === 'communication-reporting' && user.roles.length > 0) })) });
   app.get('/api/systems', (req, res) => res.json(systemsResponse(req.user!)));

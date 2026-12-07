@@ -13,9 +13,9 @@ GW INNOVATE is a backend-authorized institutional workspace with a web client an
 
 ## Backend and web development
 
-Use Node.js 22 and npm. Start PostgreSQL with `docker compose up -d postgres`, apply migrations `db/001_initial.sql` through `db/006_domain_cases.sql` in order, set `DATABASE_URL` and a strong `GW_JWT_SECRET`, then run `npm run dev` from `backend/`. Start the web development server with `npm run dev` from `web/`; set `VITE_GW_API_BASE` to the institution's API origin when it is not served from the same origin.
+Use Node.js 22 and npm. Start PostgreSQL with `docker compose up -d postgres`, apply migrations `db/001_initial.sql` through `db/006_domain_cases.sql` in order, set `DATABASE_URL` and a strong `GW_JWT_SECRET`, apply `db/014_registration_roles.sql` after the prior migrations to provision the supported staff/student role catalog, then run `npm run dev` from `backend/`. Start the web development server with `npm run dev` from `web/`; set `VITE_GW_API_BASE` to the institution's API origin when it is not served from the same origin.
 
-Authentication is email/password with server-issued expiring bearer tokens. Accounts and roles are provisioned through the controlled administrator/bootstrap process; production identity-provider integration is not implied. The web client has no Supabase client or database secret. Persistence is PostgreSQL through the backend; Supabase Auth and MongoDB are not used.
+Authentication is email/password with server-issued expiring bearer tokens. Students can self-register through the rate-limited public registration endpoint; staff accounts are created by a `first_dean`. Configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in production; student sign-up fails closed if the production limiter is not configured. Production identity-provider integration is not implied. The web client has no Supabase client or database secret. Persistence is PostgreSQL through the backend; Supabase Auth and MongoDB are not used.
 
 ## Android app
 

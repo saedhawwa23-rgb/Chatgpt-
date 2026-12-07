@@ -25,6 +25,27 @@ async function markFeasible(idea: { caseKey: string; id: string }, submittedBy =
 beforeEach(async () => { repo = new TestRepository(); for (const person of people) repo.people.set(person.id, { ...person, passwordHash: await hashPassword('password-123') }); app = createApp(repo); });
 
 describe('GW INNOVATE authenticated institutional API', () => {
+  it('allows public student self-registration, hashes the password, and assigns only student', async () => {
+    const created = await request(app).post('/auth/register/student').send({ name: 'New Student', email: 'new.student@gw.test', password: 'long-test-password-123' });
+    expect(created.status, created.body.error).toBe(201); expect(created.body.user.roles).toEqual(['student']); expect(created.body.accessToken).toBeTruthy();
+    const person = await repo.findPersonByEmail('new.student@gw.test'); expect(person?.passwordHash).not.toBe('long-test-password-123'); expect(person?.roles).toEqual(['student']);
+    expect((await request(app).get('/api/me').set('authorization', `Bearer ${created.body.accessToken}`)).status).toBe(200);
+  });
+  it('validates student signup and rejects duplicate email', async () => {
+    expect((await request(app).post('/auth/register/student').send({ name: 'A', email: 'bad', password: 'password-12345' })).status).toBe(400);
+    expect((await request(app).post('/auth/register/student').send({ name: 'Student', email: 'student@gw.test', password: 'password-12345' })).status).toBe(409);
+  });
+  it('restricts staff creation to first_dean and validates the staff role catalog', async () => {
+    const student = await token('student@gw.test'); const admin = await token('admin@gw.test'); const first = await token('first@gw.test');
+    const data = { name: 'New Teacher', email: 'new.teacher@gw.test', password: 'temporary-password-123', roles: ['teacher'], department: 'Research' };
+    expect((await request(app).post('/api/admin/users').set('authorization', `Bearer ${student}`).send(data)).status).toBe(403);
+    expect((await request(app).post('/api/admin/users').set('authorization', `Bearer ${admin}`).send(data)).status).toBe(403);
+    const created = await request(app).post('/api/admin/users').set('authorization', `Bearer ${first}`).send(data);
+    expect(created.status, created.body.error).toBe(201); expect(created.body.roles).toEqual(['teacher']);
+    expect((await repo.findPersonByEmail(data.email))?.passwordHash).not.toBe(data.password);
+    const invalid = await request(app).post('/api/admin/users').set('authorization', `Bearer ${first}`).send({ ...data, email: 'bad-role@gw.test', roles: ['admin'] });
+    expect(invalid.status).toBe(400);
+  });
   it('rejects the development header and requires a signed bearer token', async () => { expect((await request(app).get('/api/systems').set('x-gw-user', 'p-first')).status).toBe(401); expect((await request(app).get('/api/systems')).status).toBe(401); });
   it('reads one legacy record by key with module permission checks', async () => { const accessToken = await token('teacher@gw.test'); const authorization = `Bearer ${accessToken}`; const created = await request(app).post('/api/modules/project-accountability/records').set('authorization', authorization).send({ key: 'bounded-read', payload: { synthetic: true } }); expect(created.status).toBe(201); const read = await request(app).get('/api/modules/project-accountability/records/bounded-read').set('authorization', authorization); expect(read.status).toBe(200); expect(read.body.recordKey).toBe('bounded-read'); expect((await request(app).get('/api/modules/project-accountability/records/missing').set('authorization', authorization)).status).toBe(404); expect((await request(app).get('/api/modules/finance-administration/records/bounded-read').set('authorization', authorization)).status).toBe(403); });
   it('authenticates users and preserves generic legacy record operations', async () => { const accessToken = await token('teacher@gw.test'); const create = await request(app).post('/api/modules/student-and-teacher-network/records').set('authorization', `Bearer ${accessToken}`).send({ key: 'teacher-001', payload: { subject: 'Mentoring', status: 'open' } }); expect(create.status).toBe(201); expect((await request(app).get('/api/modules/student-and-teacher-network/records').set('authorization', `Bearer ${accessToken}`)).body.records).toHaveLength(1); });

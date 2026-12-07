@@ -56,7 +56,7 @@ export const moduleRoleAllowlist: Record<string, string[]> = {
   'technology-department': ['admin', 'second_leader'],
   'innovation-incubation': ['first_dean', 'second_leader', 'third_dean', 'teacher', 'student'],
   'student-teacher-network': ['teacher', 'third_dean', 'student'],
-  'research-laboratories': ['teacher', 'third_dean', 'second_leader'],
+  'research-laboratories': ['teacher', 'lab_manager', 'third_dean', 'second_leader'],
   'project-resource-management': ['teacher', 'procurement', 'second_leader'],
   'contracts-partnerships': ['first_dean', 'second_leader', 'finance'],
   'startup-business-hub': ['first_dean', 'second_leader', 'teacher', 'student'],
