@@ -55,6 +55,11 @@ export function registerAttachmentRoutes(app: Express, repo: Repository, can: (u
       if (module === 'construction-project' && row.payload.ownerId !== user.id && !can(user, ['first_dean','second_leader','third_dean'])) return { ok: false, status: 404, message: 'Construction project not found' };
       return { ok: true, resource };
     }
+    if (resource.resourceType === 'conversation') {
+      const conversation = await repo.getRecord('communication-conversation', resource.resourceKey);
+      if (!conversation || !Array.isArray(conversation.payload.participantIds) || !conversation.payload.participantIds.includes(user.id)) return { ok: false, status: 404, message: 'Conversation not found' };
+      return { ok: true, resource };
+    }
     if (!can(user, ['student','teacher','first_dean','second_leader'])) return { ok: false, status: 403, message: 'Institutional permission denied' };
     const startup = await repo.getStartup(resource.resourceKey);
     if (!startup || (startup.payload.founderId !== user.id && !can(user, ['first_dean','second_leader']))) return { ok: false, status: 404, message: 'Startup not found' };

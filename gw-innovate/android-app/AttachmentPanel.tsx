@@ -5,13 +5,13 @@ import * as ImagePicker from 'expo-image-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
-type ResourceType = 'case' | 'record' | 'startup';
+type ResourceType = 'case' | 'record' | 'startup' | 'conversation';
 type Attachment = { id: string; fileName: string; contentType: string; byteSize: number; contentHash: string; uploadedBy: string; createdAt: string; downloadUrl: string };
 type PendingFile = { uri: string; name: string; type: string; size: number; uploadKey: string; progress: number; state: 'ready' | 'uploading' | 'failed' | 'done'; message?: string };
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ACCEPTED = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'ppt', 'pptx', 'txt', 'rtf', 'md', 'zip', 'odt', 'ods', 'odp']);
-const PATHS: Record<ResourceType, string> = { case: 'cases', record: 'records', startup: 'startups' };
+const PATHS: Record<ResourceType, string> = { case: 'cases', record: 'records', startup: 'startups', conversation: 'conversations' };
 const extOf = (name: string) => name.split('.').pop()?.toLowerCase() ?? '';
 const mimeFor = (name: string, hinted?: string | null) => {
   if (hinted && hinted !== 'application/octet-stream') return hinted;
@@ -27,14 +27,16 @@ const makeUploadKey = () => {
 const sizeLabel = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const safeName = (value: string) => value.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'attachment';
 
-export function AttachmentPanel({ base, token, resourceType, resourceKey, resourceQualifier, title = 'Attachments' }: { base: string; token: string; resourceType: ResourceType; resourceKey: string; resourceQualifier?: string; title?: string }) {
+export function AttachmentPanel({ base, token, resourceType, resourceKey, resourceQualifier, title = 'Attachments', onUploaded }: { base: string; token: string; resourceType: ResourceType; resourceKey: string; resourceQualifier?: string; title?: string; onUploaded?: (id: string) => void }) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
-  const parentPath = resourceType === 'case'
+  const parentPath = resourceType === 'conversation'
+    ? `/api/messaging/conversations/${encodeURIComponent(resourceKey)}/attachments`
+    : resourceType === 'case'
     ? `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(resourceQualifier ?? '')}/${encodeURIComponent(resourceKey)}`
     : resourceType === 'record'
       ? `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(resourceQualifier ?? '')}/${encodeURIComponent(resourceKey)}`
@@ -90,6 +92,7 @@ export function AttachmentPanel({ base, token, resourceType, resourceKey, resour
       let result: any = {};
       try { result = JSON.parse(xhr.responseText); } catch { /* unexpected body is reported by status below */ }
       if (xhr.status >= 200 && xhr.status < 300) {
+        if (typeof result.attachment?.id === 'string') onUploaded?.(result.attachment.id);
         setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'done', progress: 100, message: 'Uploaded successfully' } : row));
         setNotice(`${item.name} uploaded successfully.`); void load();
       } else {

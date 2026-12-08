@@ -261,3 +261,16 @@ Migration `017_mentorship_assignments.sql` adds request due/resolution/escalatio
 Local evidence: backend **87/87** tests passed; web typecheck/build passed; Expo TypeScript/lint/config and **14/14** mobile contract tests passed. Local PostgreSQL migration execution is **UNVERIFIED** because PostgreSQL tools are unavailable. Fresh PostgreSQL migration/security verification is delegated to CI.
 
 Teacher visibility, department names, availability policy, request SLA, leader mapping, assignment authority, progress taxonomy, and notification delivery/retention remain **[INSTITUTIONAL CONFIRMATION REQUIRED]**. No live Supabase migration, merge, or deployment was performed. See [`PHASE_E_REPORT.md`](PHASE_E_REPORT.md).
+
+
+## 2026-12-08 Phase F — Persistent institutional messaging
+
+Phase F implementation is locally complete on `feature/integrated-ecosystem`, pending remote CI. Authenticated API routes support private 1-to-1, project, department, and accepted-mentorship conversations; text messages; validated image/PDF/document attachments; history search; delivery statuses; read receipts; and project/idea links. Messages and conversations persist through the existing PostgreSQL-backed `gw_record` repository. The React web and Expo Android clients expose chat, search, polling updates, and secure attachment access.
+
+Every conversation and attachment operation enforces participant access server-side. Migration `018_messaging_attachments.sql` extends the existing RLS-enabled, backend-only attachment table with conversation scoping. Delivery uses five-second polling; Supabase Realtime is not configured. Voice messages are future-phase work. Malware scanning and release controls are not implemented.
+
+Local verification passed: backend **89/89** tests, backend typecheck/build/high-severity audit, web typecheck/build/high-severity audit, Expo TypeScript/lint/config, mobile **14/14** contract tests, and `git diff --check`. Expo SDK 58 audit reports three low-severity findings. Local PostgreSQL migration execution is **UNVERIFIED** because PostgreSQL tools are unavailable.
+
+GitHub Actions has not run. GitHub CLI authentication returned `GitHub: Connector token is invalid, re-authenticate with the user to continue`, preventing push and workflow dispatch. CI status and run URL are **BLOCKED** pending GitHub connector reconnection. No merge, live Supabase migration, or deployment occurred. See [`PHASE_F_REPORT.md`](PHASE_F_REPORT.md).
+
+Department membership, project conversation eligibility, retention/deletion, malware scanning and file release controls, Realtime/polling policy, voice messaging, and external notifications remain **[INSTITUTIONAL CONFIRMATION REQUIRED]**.

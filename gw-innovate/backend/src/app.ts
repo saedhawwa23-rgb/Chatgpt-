@@ -13,6 +13,7 @@ import { registerSession8Routes } from './session8.js';
 import { registerPhase2Routes } from './phase2.js';
 import { registerAttachmentRoutes } from './attachmentRoutes.js';
 import { registerSharedRecordRoutes } from './sharedRecords.js';
+import { registerMessagingRoutes } from './messaging.js';
 
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
@@ -143,6 +144,7 @@ export function createApp(repo: Repository) {
     canReadSystemRecord: (user, systemSlug, ownerId) => canReadCase(user, systemSlug, ownerId)
   });
   registerAttachmentRoutes(app, repo, can, canReadCase, roleForModule);
+  registerMessagingRoutes(app, repo);
   registerSession7Routes(app, repo);
   registerSession8Routes(app, repo);
   registerPhase2Routes(app, repo);
