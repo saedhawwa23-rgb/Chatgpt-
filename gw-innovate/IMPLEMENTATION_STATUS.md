@@ -251,3 +251,13 @@ The Android status view and regression contract are **Complete (tested)** on com
 ## 2026-12-08 Phase D — Teacher Technical Review
 
 Phase D implementation is complete in the working tree pending final local verification and CI evidence. Teacher technical reviews now use explicit assignment, with teacher GET/PATCH authorization filtered to the assigned teacher. Review records persist feasibility assessment, comments, recommendation, documented reason, required materials, laboratories, technical support, reviewer, and decision timestamps; decisions write the existing audited `technology-review-decided` action. Web and Expo Android dashboards expose the full review form. Assignment policies, technical rubric, reviewer roster, resource taxonomy, and approval authority remain **[INSTITUTIONAL CONFIRMATION REQUIRED]**. No merge or deployment is included.
+
+## 2026-12-08 Phase E — Mentorship
+
+Phase E is implemented on `feature/integrated-ecosystem`, pending final commit and CI evidence. Student discovery is filtered by department and server-side visibility. Students can request mentorship for an innovation idea or project. Only the requested teacher can decide. Acceptance creates one active assignment with meetings, objectives, and progress fields. Overdue unresolved requests notify the responsible leader once and write an audit entry.
+
+Migration `017_mentorship_assignments.sql` adds request due/resolution/escalation metadata, canonical assignment, meeting, and objective tables, active uniqueness indexes, RLS, and revoked client privileges. The backend preserves the existing `gw_record` request response shape while exposing `/api/mentorship/teachers`, `/api/mentorship/assignments`, meeting/objective/progress endpoints, and the overdue escalation runner. React and Expo Android expose discovery, request, inbox, and assignment views.
+
+Local evidence: backend **87/87** tests passed; web typecheck/build passed; Expo TypeScript/lint/config and **14/14** mobile contract tests passed. Local PostgreSQL migration execution is **UNVERIFIED** because PostgreSQL tools are unavailable. Fresh PostgreSQL migration/security verification is delegated to CI.
+
+Teacher visibility, department names, availability policy, request SLA, leader mapping, assignment authority, progress taxonomy, and notification delivery/retention remain **[INSTITUTIONAL CONFIRMATION REQUIRED]**. No live Supabase migration, merge, or deployment was performed. See [`PHASE_E_REPORT.md`](PHASE_E_REPORT.md).

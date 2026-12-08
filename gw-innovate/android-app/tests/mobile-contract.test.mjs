@@ -57,3 +57,8 @@ test('mobile Technology Review dashboard exposes assignment-scoped Phase D asses
     assert.ok(session8.includes(label), `expected Phase D review control: ${label}`);
   }
 });
+
+
+test('mobile Mentorship workspace exposes discovery, request, inbox, assignment and escalation contracts', () => {
+  for (const label of ['/api/mentorship/teachers', '/api/mentorship/requests', '/api/mentorship/assignments', 'Available teachers', 'Send mentorship request', 'Teacher Mentorship Inbox', 'Active assignments', '[INSTITUTIONAL CONFIRMATION REQUIRED]']) assert.ok(app.includes(label), `expected mentorship control: ${label}`);
+});
