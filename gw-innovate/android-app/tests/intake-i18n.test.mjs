@@ -47,3 +47,15 @@ test('all available systems can open the generic intake form without replacing t
   assert.ok(webApp.includes('systems.filter(system => system.available)'), 'web intake selector includes every accessible system');
   assert.ok(webApp.includes('setForceGenericIntake(true)'), 'web can access generic intake from specialty routes');
 });
+
+
+test('Amharic dictionaries and UI wrappers cover student registration and staff management', () => {
+  const required = ['Create your student account to join GW INNOVATE.', 'Full name', 'Create student account', 'Student? Sign up', 'Already registered? Sign in', 'Temporary password', 'Department (optional)', 'Assigned roles', 'Create staff account', 'Staff account created. Share the temporary password securely and ask the user to change it.'];
+  for (const file of ['web/src/i18n.tsx', 'android-app/i18n.tsx']) {
+    const keys = localeKeys(file);
+    for (const key of required) assert.ok(keys.has(key), `${file} is missing registration/admin translation: ${key}`);
+  }
+  assert.ok(webApp.includes("translate(registering ? 'Create your student account to join GW INNOVATE.'"), 'web student registration copy is localized');
+  assert.ok(webApp.includes("translate('Temporary password')"), 'first-dean staff form copy is localized');
+  assert.ok(mobileApp.includes("translate(registering ? 'Choose a strong password'"), 'Android registration copy is localized');
+});
