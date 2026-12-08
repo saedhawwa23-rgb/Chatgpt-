@@ -22,7 +22,7 @@ Backend tests passed **89/89**, including rejection of nonparticipant history re
 
 Web typecheck, production build, and high-severity audit passed. Expo TypeScript, lint, public config, and **14/14** mobile contract tests passed. `git diff --check` passed. Expo's audit reports three low-severity findings under Expo SDK 58; the CI high-severity audit gate is unaffected.
 
-A local PostgreSQL server/client was not available, so migration execution is **UNVERIFIED** locally. The four GitHub Actions jobs have not run. The configured GitHub connector returned `GitHub: Connector token is invalid, re-authenticate with the user to continue`, preventing a branch push and workflow dispatch. No GitHub Actions run URL is available yet.
+A local PostgreSQL server/client was not available, so migration execution is not verified locally. The first GitHub Actions run ([48136685664](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48136685664)) ran all four jobs: backend, web, and mobile passed; fresh PostgreSQL migration/security assertions failed because migration 018's broad legacy-constraint cleanup also removed the newly added resource-type CHECK constraint. Migration 018 has been narrowed to remove only constraints that mention both resource type and qualifier. This fix is being committed and pushed as a follow-up; its complete four-job rerun is pending. Do not treat Phase F CI as passing until that run succeeds.
 
 ## Institutional confirmations required
 

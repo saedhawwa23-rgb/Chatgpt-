@@ -11,7 +11,8 @@ BEGIN
     SELECT conname FROM pg_constraint
     WHERE conrelid = 'public.gw_attachment'::regclass
       AND contype = 'c'
-      AND pg_get_constraintdef(oid) LIKE '%resource_type = %'
+      AND pg_get_constraintdef(oid) LIKE '%resource_type%'
+      AND pg_get_constraintdef(oid) LIKE '%resource_qualifier%'
   LOOP
     EXECUTE format('ALTER TABLE public.gw_attachment DROP CONSTRAINT %I', constraint_name);
   END LOOP;
