@@ -49,3 +49,11 @@ test('mobile app exposes Session 7 navigation and dedicated feature panels', asy
   for (const status of ['under_review', 'accepted', 'rejected']) assert.ok(session7.includes(status), `expected application status ${status}`);
   assert.match(session7, /\[INSTITUTIONAL CONFIRMATION REQUIRED\]/);
 });
+
+
+test('mobile Technology Review dashboard exposes assignment-scoped Phase D assessment controls', async () => {
+  const session8 = await readFile(new URL('../Session8Mobile.tsx', import.meta.url), 'utf8');
+  for (const label of ['/technology/reviews', 'feasibilityAssessment', 'decisionReason', 'requiredMaterials', 'requiredLaboratories', 'technicalSupport', 'Recommendation: approval, rejection, or revision']) {
+    assert.ok(session8.includes(label), `expected Phase D review control: ${label}`);
+  }
+});
