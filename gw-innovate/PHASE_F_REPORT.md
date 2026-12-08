@@ -22,7 +22,7 @@ Backend tests passed **89/89**, including rejection of nonparticipant history re
 
 Web typecheck, production build, and high-severity audit passed. Expo TypeScript, lint, public config, and **14/14** mobile contract tests passed. `git diff --check` passed. Expo's audit reports three low-severity findings under Expo SDK 58; the CI high-severity audit gate is unaffected.
 
-A local PostgreSQL server/client was not available, so migration execution is not verified locally. The first GitHub Actions run ([48136685664](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48136685664)) ran all four jobs: backend, web, and mobile passed; fresh PostgreSQL migration/security assertions failed because migration 018's broad legacy-constraint cleanup also removed the newly added resource-type CHECK constraint. Migration 018 has been narrowed to remove only constraints that mention both resource type and qualifier. This fix is being committed and pushed as a follow-up; its complete four-job rerun is pending. Do not treat Phase F CI as passing until that run succeeds.
+A local PostgreSQL server/client was not available, so migration execution is verified in CI rather than locally. The initial GitHub Actions run ([48136685664](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48136685664)) exposed an overly broad legacy-constraint cleanup in migration 018. The cleanup now replaces only the legacy constraint that references both resource type and qualifier. The fix in commit `5e236a7ffe89b6753ce0c02d18f9bd2a56da855f` passed all four CI jobs—backend, web, mobile, and fresh PostgreSQL migrations/security assertions—in [run 48137246759](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48137246759).
 
 ## Institutional confirmations required
 
