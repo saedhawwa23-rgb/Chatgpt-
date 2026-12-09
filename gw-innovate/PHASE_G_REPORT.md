@@ -24,7 +24,7 @@ Backend tests passed **93/93**, including request submission and Procurement que
 
 The web TypeScript check, production build, and high-severity audit passed with zero reported vulnerabilities. Expo TypeScript, lint, public config, and **14/14** mobile contract tests passed. The Expo audit reports three low-severity findings; the high-severity audit gate passed. `git diff --check` passed.
 
-GitHub Actions verification, commit SHA, and run link will be recorded here after the branch push and completion of all four CI jobs.
+Implementation commit [`717c2b90b57a243db81bbc312c5e9084a6bf9699`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/717c2b90b57a243db81bbc312c5e9084a6bf9699) passed all four GitHub Actions jobs in [run 48345719127](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48345719127), which tested that exact SHA. Backend, web, mobile, and fresh PostgreSQL migrations/security assertions all succeeded.
 
 ## Institutional confirmations required
 
