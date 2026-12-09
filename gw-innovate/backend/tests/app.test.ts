@@ -386,6 +386,24 @@ describe('GW INNOVATE authenticated institutional API', () => {
     expect((await request(app).get('/api/governance/oversight').set('authorization', teacher)).status).toBe(403); const response = await request(app).get('/api/governance/oversight').set('authorization', first); expect(response.status).toBe(200); expect(response.body.dashboard).toMatchObject({ totalProjects: 2, totalBudgetsApproved: 1, totalProcurementStagesPending: 1 }); expect(response.body.dashboard.escalations.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('serves role-scoped leadership dashboards and audits Second Leader corrective requests', async () => {
+    const first = `Bearer ${await token('first@gw.test')}`; const second = `Bearer ${await token('second@gw.test')}`; const third = `Bearer ${await token('third@gw.test')}`; const student = `Bearer ${await token('student@gw.test')}`;
+    await repo.putRecord('project-accountability-project', 'phase-h-project', { title: 'Scoped project', status: 'active' }, 'p-teacher');
+    await repo.putRecord('finance-budget-request', 'phase-h-budget', { title: 'Scoped budget', status: 'pending', department: 'Engineering' }, 'p-finance');
+    await repo.putRecord('procurement-management', 'phase-h-proc', { title: 'Late supplies', stage: 'tender', dueAt: '2020-01-01T00:00:00.000Z', delayReason: 'Supplier response pending', responsibleOfficerId: 'p-procurement', department: 'Engineering' }, 'p-procurement');
+    expect((await request(app).get('/api/leadership/dashboard').set('authorization', student)).status).toBe(403);
+    const firstBoard = await request(app).get('/api/leadership/dashboard').set('authorization', first);
+    expect(firstBoard.status).toBe(200); expect(firstBoard.body.dashboard.data.projects.some((row: { recordKey: string }) => row.recordKey === 'phase-h-project')).toBe(true); expect(firstBoard.body.dashboard.data.budgets.some((row: { recordKey: string }) => row.recordKey === 'phase-h-budget')).toBe(true); expect(firstBoard.body.dashboard.data.procurement.some((row: { recordKey: string }) => row.recordKey === 'phase-h-proc')).toBe(true); expect(firstBoard.body.dashboard.confirmationNotes.join(' ')).toContain('[INSTITUTIONAL CONFIRMATION REQUIRED]');
+    const secondBoard = await request(app).get('/api/leadership/dashboard').set('authorization', second); expect(secondBoard.body.dashboard.role).toBe('second_leader'); expect(secondBoard.body.dashboard.data.projects).toBeUndefined(); expect(secondBoard.body.dashboard.data.budgets.some((row: { recordKey: string }) => row.recordKey === 'phase-h-budget')).toBe(true);
+    const thirdBoard = await request(app).get('/api/leadership/dashboard').set('authorization', third); expect(thirdBoard.body.dashboard.role).toBe('third_dean'); expect(thirdBoard.body.dashboard.data.budgets).toBeUndefined();
+    expect((await request(app).post('/api/leadership/actions').set('authorization', first).send({ actionType: 'explanation', module: 'procurement-management', recordKey: 'phase-h-proc', instruction: 'Please explain this procurement delay.' })).status).toBe(403);
+    const action = await request(app).post('/api/leadership/actions').set('authorization', second).send({ actionType: 'corrective_action', module: 'procurement-management', recordKey: 'phase-h-proc', instruction: 'Submit a supplier recovery plan and revised delivery date.' });
+    expect(action.status).toBe(201); expect(action.body.action.payload).toMatchObject({ actionType: 'corrective_action', status: 'open', recordKey: 'phase-h-proc' });
+    expect(repo.audits.some(row => row.action === 'leadership-corrective_action-required' && row.entityId === 'phase-h-proc' && row.actorId === 'p-second')).toBe(true);
+    expect((await repo.listNotifications('p-procurement')).some(row => row.kind === 'leadership-corrective_action-required' && row.entityId === action.body.action.recordKey)).toBe(true);
+    expect((await request(app).get('/api/leadership/actions').set('authorization', student)).status).toBe(403);
+  });
+
   it('creates and updates shared records with server-side system authorization and owner checks', async () => {
     const admin = `Bearer ${await token('admin@gw.test')}`; const student = `Bearer ${await token('student@gw.test')}`; const teacher = `Bearer ${await token('teacher@gw.test')}`;
     expect((await request(app).post('/api/shared-records').send({})).status).toBe(401);

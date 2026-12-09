@@ -11,6 +11,7 @@ const constructionStages = ['planned', 'procurement', 'in-progress', 'inspection
 const isoSchema = z.object({ key: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,80}$/), kind: z.enum(isoKinds), title: z.string().trim().min(3).max(200), description: z.string().trim().min(3).max(4000), department: z.string().trim().min(1).max(160), referenceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), sourceDocumentName: z.string().trim().min(1).max(240).optional() }).strict();
 const constructionSchema = z.object({ key: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,80}$/), title: z.string().trim().min(3).max(200), type: z.enum(['new-construction', 'building-repair']), department: z.string().trim().min(1).max(160), budgetAmount: z.number().positive(), currency: z.string().regex(/^[A-Z]{3}$/), contractor: z.string().trim().min(2).max(200).optional(), engineer: z.string().trim().min(2).max(200).optional(), materials: z.array(z.string().trim().min(1).max(160)).max(100).default([]), projectReference: z.string().trim().min(1).max(120).optional() }).strict();
 const evidenceSchema = z.object({ description: z.string().trim().min(3).max(1000), url: z.string().url().optional(), kind: z.enum(['photo', 'inspection', 'handover', 'certificate']).default('photo') }).strict();
+const leadershipActionSchema = z.object({ actionType: z.enum(['explanation', 'corrective_action']), module: z.enum(['procurement-management', 'finance-budget-request', 'department-request']), recordKey: z.string().trim().min(1).max(120), instruction: z.string().trim().min(8).max(1200), dueAt: z.string().datetime().optional() }).strict();
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const hasRole = (user: AuthUser, roles: string[]) => user.roles.includes('admin') || user.roles.some(role => roles.includes(role));
@@ -24,13 +25,54 @@ export function registerPhase2Routes(app: Express, repo: Repository) {
     try {
       const overview = await repo.getOversightDashboard();
       const role = req.user!.roles.find(item => leaders.includes(item)) ?? 'first_dean';
-      const roleScope = role === 'first_dean' ? 'institution-wide' : role === 'second_leader' ? 'finance, administration, and procurement' : 'technology, innovation, and project performance';
-      const records = role === 'second_leader'
-        ? [...await repo.listRecords('finance-budget-request'), ...await repo.listRecords('procurement-management')]
-        : role === 'third_dean'
-          ? [...await repo.listRecords('technology-review'), ...await repo.listRecords('project-accountability-project'), ...await repo.listRecords('innovation-incubation')]
-          : [...await repo.listRecords('project-accountability-project'), ...await repo.listRecords('finance-budget-request'), ...await repo.listRecords('procurement-management')];
-      return res.json({ dashboard: { ...overview, role, roleScope, visibleRecords: records.length, confirmationNotes: ['Leadership assignment rules are provisionally role-based until the institution confirms department ownership.', 'Overdue items are surfaced from persisted dueAt fields and require configured escalation ownership.'] } });
+      const roleScope = role === 'first_dean' ? 'institution-wide' : role === 'second_leader' ? 'finance, administration, and procurement' : 'technology, innovation, mentorship, and project requirements';
+      const projects = await repo.listRecords('project-accountability-project');
+      const departmentRequests = await repo.listRecords('department-request');
+      const procurement = await repo.listRecords('procurement-management');
+      const budgets = await repo.listRecords('finance-budget-request');
+      const payments = await repo.listRecords('finance-payment');
+      const expenditures = await repo.listRecords('finance-expenditure');
+      let data: Record<string, unknown>;
+      if (role === 'first_dean') {
+        const people = await repo.listPeopleByDepartment();
+        const departments = [...new Set(people.map(person => person.department).filter((name): name is string => !!name))].sort().map(name => ({ name, staffCount: people.filter(person => person.department === name).length }));
+        const unresolvedIssues = [...departmentRequests.filter(row => !['complete', 'cancelled', 'failed'].includes(String(row.payload.status))), ...procurement.filter(row => String(row.payload.stage) !== 'closure' || ['cancelled', 'failed'].includes(String(row.payload.outcome)))];
+        data = { projects, departments, departmentRequests, procurement, budgets, payments, expenditures, unresolvedIssues };
+      } else if (role === 'second_leader') {
+        data = { budgets, payments, expenditures, procurement, departmentRequests, actions: await repo.listRecords('leadership-action') };
+      } else {
+        const [ideas, reviews, mentorshipRequests, mentorshipAssignments, projectRequirements, materials] = await Promise.all([
+          repo.listDomainCases('innovation-incubation'), repo.listTechnologyReviews(), repo.listRecords('mentorship-request'), repo.listRecords('mentorship-assignment'), repo.listRecords('project-accountability-task'), repo.listRecords('material-request'),
+        ]);
+        data = { ideas, reviews, mentorshipRequests, mentorshipAssignments, projects, projectRequirements, materials, departmentRequests: departmentRequests.filter(row => row.payload.department === req.user!.department) };
+      }
+      return res.json({ dashboard: { ...overview, role, roleScope, data, confirmationNotes: ['[INSTITUTIONAL CONFIRMATION REQUIRED] Leadership role assignments and department ownership are provisional.', '[INSTITUTIONAL CONFIRMATION REQUIRED] Escalation ownership and timers require institutional configuration.'] } });
+    } catch (reason) { return error(res, reason); }
+  });
+
+  app.get('/api/leadership/actions', async (req, res) => {
+    if (!req.user || !hasRole(req.user, ['first_dean', 'second_leader'])) return res.status(403).json({ error: 'Leadership action access denied' });
+    try { return res.json({ actions: await repo.listRecords('leadership-action') }); } catch (reason) { return error(res, reason); }
+  });
+
+  app.post('/api/leadership/actions', async (req, res) => {
+    if (!req.user || !req.user.roles.includes('second_leader')) return res.status(403).json({ error: 'Only the Second Leader may require an explanation or corrective action' });
+    try {
+      const input = leadershipActionSchema.parse(req.body);
+      const target = await repo.getRecord(input.module, input.recordKey);
+      if (!target) return res.status(404).json({ error: 'Target record not found' });
+      const key = `leadership-action-${randomUUID()}`;
+      const action = await repo.withTransaction(async tx => {
+        const record = await tx.putRecord('leadership-action', key, { actionType: input.actionType, module: input.module, recordKey: input.recordKey, targetTitle: String(target.payload.title ?? input.recordKey), instruction: input.instruction, dueAt: input.dueAt, requestedBy: req.user!.id, status: 'open', createdAt: new Date().toISOString() }, req.user!.id);
+        await tx.audit(req.user!.id, `leadership-${input.actionType}-required`, input.module, input.recordKey, hash({ actionKey: key, instruction: input.instruction, dueAt: input.dueAt }));
+        const recipients = new Set([String(target.payload.responsibleOfficerId ?? ''), String(target.payload.requestedBy ?? ''), String(target.payload.requesterId ?? '')].filter(Boolean));
+        const targetRole = input.module === 'finance-budget-request' ? 'finance' : 'procurement';
+        for (const person of await tx.listPeopleByRole(targetRole)) recipients.add(person.id);
+        if (target.payload.department) for (const person of await tx.listPeopleByDepartment(String(target.payload.department))) recipients.add(person.id);
+        for (const recipient of recipients) await tx.notify(recipient, `leadership-${input.actionType}-required`, input.actionType === 'explanation' ? 'Leadership explanation requested' : 'Corrective action required', input.instruction, 'leadership-action', key);
+        return record;
+      });
+      return res.status(201).json({ action });
     } catch (reason) { return error(res, reason); }
   });
 
