@@ -272,6 +272,8 @@ async function main() {
     assert(requisition);
     const escalationResolved = await request(app).patch(`/api/escalations/procurement-management/${budgetKey}/resolution`).set('authorization', auth('second_leader')).send({ resolution: 'CI verification recorded the responsible office action and resolution.', expectedVersion: requisition.version });
     expectStatus(escalationResolved, 200, 'audited escalation resolution');
+    requisition = await repo.getRecord('procurement-management', budgetKey);
+    assert(requisition);
 
     const financeDenied = await request(app).patch(`/api/finance/budget-requests/${budgetKey}/decision`).set('authorization', auth('student')).send({ decision: 'approved' });
     expectStatus(financeDenied, 403, 'student Finance decision denial');
