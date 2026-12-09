@@ -13,7 +13,7 @@ const people: Person[] = [
   { id: 'p-third', email: 'third@gw.test', name: 'Third Dean', passwordHash: '', roles: ['third_dean'], approvalLevel: 1, active: true },
   { id: 'p-procurement', email: 'procurement@gw.test', name: 'Procurement Officer', passwordHash: '', roles: ['procurement'], approvalLevel: 0, active: true },
   { id: 'p-finance', email: 'finance@gw.test', name: 'Finance Officer', passwordHash: '', roles: ['finance'], approvalLevel: 0, active: true },
-  { id: 'p-teacher', email: 'teacher@gw.test', name: 'Teacher', passwordHash: '', roles: ['teacher'], approvalLevel: 0, active: true },
+  { id: 'p-teacher', email: 'teacher@gw.test', name: 'Teacher', passwordHash: '', roles: ['teacher'], approvalLevel: 0, active: true, department: 'Engineering' },
   { id: 'p-teacher-other', email: 'teacher.other@gw.test', name: 'Other Teacher', passwordHash: '', roles: ['teacher'], approvalLevel: 0, active: true },
   { id: 'p-student', email: 'student@gw.test', name: 'Student', passwordHash: '', roles: ['student'], approvalLevel: 0, active: true },
   { id: 'p-admin', email: 'admin@gw.test', name: 'Test Administrator', passwordHash: '', roles: ['admin'], approvalLevel: 0, active: true },
@@ -77,6 +77,79 @@ describe('GW INNOVATE authenticated institutional API', () => {
     await repo.assignTechnologyReview({ ideaKey: complete.body.case.caseKey, assignedReviewerId: 'p-teacher' }); await repo.decideTechnologyReview({ ideaKey: complete.body.case.caseKey, reviewerId: 'p-teacher', decision: 'needs_revision', feasibilityAssessment: 'Needs clarification.', comments: 'Clarify the test context.', recommendation: 'revision', decisionReason: 'Test context is incomplete.', requiredMaterials: [], requiredLaboratories: [], technicalSupport: [] });
     const revised = await request(app).get('/api/innovation/ideas/dashboard').set('authorization', student);
     expect(revised.body.ideas[0].studentStatus).toBe('Revision requested');
+  });
+  it('submits a department request linked to a project activity and places it in the Procurement queue', async () => {
+    await repo.putRecord('project-accountability-project', 'phase-g-project', { projectKey: 'phase-g-project', title: 'Campus sensor pilot', ownerId: 'p-teacher', department: 'Engineering', activities: [{ key: 'sensor-install', title: 'Install sensors' }] }, 'p-teacher');
+    const teacher = `Bearer ${await token('teacher@gw.test')}`;
+    const submitted = await request(app).post('/api/department-requests').set('authorization', teacher).send({
+      key: 'department-request-g1', requestType: 'equipment', title: 'Environmental sensor kits', projectKey: 'phase-g-project', activityKey: 'sensor-install', activityTitle: 'Install sensors',
+      items: [{ name: 'Sensor kit', specification: 'Outdoor-rated temperature and humidity sensor with data logging', quantity: 3, unit: 'kits' }],
+      justification: 'Three sensor kits are needed to complete the approved outdoor monitoring activity.', requiredAt: '2027-02-15', estimatedAmount: 750, currency: 'USD',
+    });
+    expect(submitted.status, submitted.body.error).toBe(201);
+    const queue = await request(app).get('/api/procurement/requisitions').set('authorization', teacher);
+    expect(queue.status).toBe(200);
+    expect(queue.body.records.some((row: { recordKey: string; departmentRequestKey?: string }) => row.recordKey === 'department-department-request-g1' && row.departmentRequestKey === 'department-request-g1')).toBe(true);
+    expect((await request(app).get('/api/department-requests').set('authorization', teacher)).body.requests[0].payload.activityKey).toBe('sensor-install');
+    expect(repo.notifications.some(note => note.kind === 'department-request-submitted' && note.recipientId === 'p-procurement')).toBe(true);
+    const duplicate = await request(app).post('/api/department-requests').set('authorization', teacher).send({ key: 'department-request-g1', requestType: 'equipment', title: 'Overwrite attempt', projectKey: 'phase-g-project', activityKey: 'sensor-install', activityTitle: 'Install sensors', items: [{ name: 'Sensor kit', specification: 'Outdoor-rated temperature and humidity sensor with data logging', quantity: 3, unit: 'kits' }], justification: 'This duplicate submission must not replace the original request.', requiredAt: '2027-02-15' });
+    expect(duplicate.status).toBe(409);
+    const invalidDate = await request(app).post('/api/department-requests').set('authorization', teacher).send({ key: 'department-request-g-invalid', requestType: 'equipment', title: 'Invalid date request', projectKey: 'phase-g-project', activityKey: 'sensor-install', activityTitle: 'Install sensors', items: [{ name: 'Sensor kit', specification: 'Outdoor-rated temperature and humidity sensor with data logging', quantity: 3, unit: 'kits' }], justification: 'This request contains an impossible calendar date.', requiredAt: '2027-02-30' });
+    expect(invalidDate.status).toBe(400);
+  });
+  it('records verified-supplier quotations, deadlines, delay and cancellation reasons with department updates', async () => {
+    await repo.putRecord('project-accountability-project', 'phase-g-procurement-project', { projectKey: 'phase-g-procurement-project', title: 'Prototype build', ownerId: 'p-teacher', department: 'Engineering' }, 'p-teacher');
+    await repo.putRecord('supplier-intelligence', 'phase-g-supplier', { key: 'phase-g-supplier', name: 'Verified Systems Ltd', verificationStatus: 'verified' }, 'p-procurement');
+    const teacher = `Bearer ${await token('teacher@gw.test')}`; const procurement = `Bearer ${await token('procurement@gw.test')}`;
+    const submitted = await request(app).post('/api/department-requests').set('authorization', teacher).send({ key: 'department-request-g3', requestType: 'service', title: 'Sensor installation service', projectKey: 'phase-g-procurement-project', activityKey: 'install', activityTitle: 'Install sensors', items: [{ name: 'Installation', specification: 'Install and calibrate three outdoor sensor units', quantity: 1, unit: 'service' }], justification: 'A qualified technician is needed to install and validate the field equipment.', requiredAt: '2027-03-01' });
+    expect(submitted.status).toBe(201);
+    const denied = await request(app).patch('/api/procurement/requisitions/department-department-request-g3/details').set('authorization', teacher).send({ expectedVersion: 1, delayReason: 'Supplier delivery delayed' });
+    expect(denied.status).toBe(403);
+    const details = await request(app).patch('/api/procurement/requisitions/department-department-request-g3/details').set('authorization', procurement).send({ expectedVersion: 1, responsibleOfficerId: 'p-procurement', dueAt: '2027-02-20T10:00:00.000Z', quote: { supplierId: 'phase-g-supplier', quoteReference: 'Q-G3-1', amount: 325, currency: 'USD' }, delayReason: 'Supplier delivery was rescheduled pending site access.' });
+    expect(details.status).toBe(200);
+    expect(details.body.record.payload).toMatchObject({ responsibleOfficerId: 'p-procurement', dueAt: '2027-02-20T10:00:00.000Z', quotes: [{ quoteReference: 'Q-G3-1', supplierName: 'Verified Systems Ltd' }] });
+    expect((await request(app).get('/api/department-requests').set('authorization', teacher)).body.requests[0].payload.delayReason).toMatch(/site access/);
+    expect(repo.notifications.some(note => note.kind === 'procurement-delay-recorded' && note.recipientId === 'p-teacher')).toBe(true);
+    const cancelled = await request(app).patch('/api/procurement/requisitions/department-department-request-g3/details').set('authorization', procurement).send({ expectedVersion: details.body.record.version, outcome: 'cancelled', outcomeReason: 'Department cancelled the activity after its scope changed.' });
+    expect(cancelled.status).toBe(200);
+    expect((await request(app).get('/api/department-requests').set('authorization', teacher)).body.requests[0].payload).toMatchObject({ status: 'cancelled', outcomeReason: 'Department cancelled the activity after its scope changed.' });
+  });
+  it('communicates approved Phase G budgets to Procurement and departments and rejects unauthorized approvals or stage transitions', async () => {
+    await repo.putRecord('project-accountability-project', 'phase-g-finance-project', { projectKey: 'phase-g-finance-project', title: 'Prototype work', ownerId: 'p-teacher', department: 'Engineering' }, 'p-teacher');
+    const teacher = `Bearer ${await token('teacher@gw.test')}`; const procurement = `Bearer ${await token('procurement@gw.test')}`; const finance = `Bearer ${await token('finance@gw.test')}`; const student = `Bearer ${await token('student@gw.test')}`;
+    const submitted = await request(app).post('/api/department-requests').set('authorization', teacher).send({ key: 'department-request-g2', requestType: 'material', title: 'Prototype components', projectKey: 'phase-g-finance-project', activityKey: 'build-prototype', activityTitle: 'Build prototype', items: [{ name: 'Microcontroller', specification: 'Development board with USB-C and wireless connectivity', quantity: 2, unit: 'boards' }], justification: 'Two boards are required for the paired prototype and validation workflow.', requiredAt: '2027-02-20', estimatedAmount: 400, currency: 'USD' });
+    expect(submitted.status).toBe(201);
+    const stageDenied = await request(app).patch('/api/procurement/requisitions/department-department-request-g2/stage').set('authorization', student).send({ stage: 'specification', specification: 'Unauthorized change', expectedVersion: 1 });
+    expect(stageDenied.status).toBe(403);
+    const specified = await request(app).patch('/api/procurement/requisitions/department-department-request-g2/stage').set('authorization', procurement).send({ stage: 'specification', specification: 'Microcontroller board with approved data interfaces', expectedVersion: 1 });
+    expect(specified.status).toBe(200);
+    expect((await request(app).get('/api/department-requests').set('authorization', teacher)).body.requests[0].payload).toMatchObject({ status: 'in-procurement', procurementStage: 'specification' });
+    const budgetStage = await request(app).patch('/api/procurement/requisitions/department-department-request-g2/stage').set('authorization', finance).send({ stage: 'budget-check', budgetReference: 'PHASE-G-G2', expectedVersion: specified.body.record.version });
+    expect(budgetStage.status).toBe(200);
+    const budgetKey = 'procurement-department-department-request-g2';
+    const budget = await request(app).get('/api/finance/budget-requests').set('authorization', finance);
+    const pending = budget.body.records.find((row: { recordKey: string }) => row.recordKey === budgetKey);
+    const deniedApproval = await request(app).patch(`/api/finance/budget-requests/${budgetKey}/decision`).set('authorization', student).send({ decision: 'approved', budgetAvailableAmount: 5000, committedAmount: 400, currency: 'USD', expectedVersion: pending.version });
+    expect(deniedApproval.status).toBe(403);
+    const approved = await request(app).patch(`/api/finance/budget-requests/${budgetKey}/decision`).set('authorization', finance).send({ decision: 'approved', budgetAvailableAmount: 5000, committedAmount: 400, currency: 'USD', approvalReference: 'FIN-G2-001', expectedVersion: pending.version });
+    expect(approved.status).toBe(200);
+    const procurementQueue = await request(app).get('/api/procurement/requisitions').set('authorization', procurement);
+    expect(procurementQueue.body.records.find((row: { recordKey: string }) => row.recordKey === 'department-department-request-g2').budgetStatus).toBe('approved');
+    const departmentView = await request(app).get('/api/department-requests').set('authorization', teacher);
+    expect(departmentView.body.requests[0].payload).toMatchObject({ financeStatus: 'approved', budgetAvailableAmount: 5000, committedAmount: 400, approvedCurrency: 'USD' });
+    expect(repo.notifications.some(note => note.kind === 'finance-budget-approved' && note.recipientId === 'p-procurement')).toBe(true);
+    expect(repo.notifications.some(note => note.kind === 'finance-budget-approved' && note.recipientId === 'p-teacher')).toBe(true);
+  });
+  it('records only Finance payments within the approved available budget and commitment', async () => {
+    const finance = `Bearer ${await token('finance@gw.test')}`;
+    await repo.putRecord('finance-budget-request', 'phase-g-pay-budget', { key: 'phase-g-pay-budget', title: 'Approved request', amount: 250, currency: 'USD', status: 'approved', budgetAvailableAmount: 300, committedAmount: 250, paidAmount: 0 }, 'p-finance');
+    const excessive = await request(app).post('/api/finance/payments').set('authorization', finance).send({ key: 'phase-g-payment-over', budgetKey: 'phase-g-pay-budget', amount: 251, currency: 'USD', purpose: 'Pay more than the approved request', paymentReference: 'PAY-G-OVER', paidAt: '2026-12-08' });
+    expect(excessive.status).toBe(409);
+    const paid = await request(app).post('/api/finance/payments').set('authorization', finance).send({ key: 'phase-g-payment-ok', budgetKey: 'phase-g-pay-budget', amount: 200, currency: 'USD', purpose: 'Pay the approved prototype equipment invoice', paymentReference: 'PAY-G-OK', paidAt: '2026-12-08' });
+    expect(paid.status).toBe(201);
+    const duplicate = await request(app).post('/api/finance/payments').set('authorization', finance).send({ key: 'phase-g-payment-ok', budgetKey: 'phase-g-pay-budget', amount: 200, currency: 'USD', purpose: 'Duplicate payment keys must not overwrite payments', paymentReference: 'PAY-G-DUPLICATE', paidAt: '2026-12-08' });
+    expect(duplicate.status).toBe(409);
+    expect(repo.audits.some(audit => audit.action === 'finance-payment-recorded')).toBe(true);
   });
   it('enforces strict procurement role gates and sequential stage checks', async () => { const third = await token('third@gw.test'); const first = await token('first@gw.test'); const procurement = await token('procurement@gw.test'); const created = await request(app).post('/api/procurement/requisitions').set('authorization', `Bearer ${third}`).send({ key: 'req-001', title: 'Lab equipment', justification: 'Replace unsafe laboratory equipment for the next teaching term', amount: 1200, currency: 'USD' }); expect(created.status).toBe(201); const denied = await request(app).patch('/api/procurement/requisitions/req-001/stage').set('authorization', `Bearer ${first}`).send({ stage: 'specification', expectedVersion: 1 }); expect(denied.status).toBe(403); const skipped = await request(app).patch('/api/procurement/requisitions/req-001/stage').set('authorization', `Bearer ${procurement}`).send({ stage: 'budget-check', expectedVersion: 1 }); expect(skipped.status).toBe(400); const incomplete = await request(app).patch('/api/procurement/requisitions/req-001/stage').set('authorization', `Bearer ${procurement}`).send({ stage: 'specification', expectedVersion: 1 }); expect(incomplete.status).toBe(409); });
   it('walks a procurement request through all 12 business stages and audits every transition', async () => {

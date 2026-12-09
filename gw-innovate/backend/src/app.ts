@@ -14,6 +14,7 @@ import { registerPhase2Routes } from './phase2.js';
 import { registerAttachmentRoutes } from './attachmentRoutes.js';
 import { registerSharedRecordRoutes } from './sharedRecords.js';
 import { registerMessagingRoutes } from './messaging.js';
+import { registerProcurementPhaseGRoutes } from './procurementPhaseG.js';
 
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
@@ -27,7 +28,10 @@ const caseInputSchema = z.object({ title: z.string().trim().min(3).max(160), dat
 const caseUpdateSchema = caseInputSchema.extend({ expectedVersion: z.number().int().positive() }).strict();
 const caseSubmitSchema = z.object({ expectedVersion: z.number().int().positive() }).strict();
 const budgetRequestSchema = z.object({ key: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,80}$/), title: z.string().trim().min(3), amount: z.number().positive(), currency: z.string().regex(/^[A-Z]{3}$/), purpose: z.string().trim().min(10), procurementKey: z.string().optional() }).strict();
-const budgetDecisionSchema = z.object({ decision: z.enum(['approved', 'rejected']), reason: z.string().trim().min(3).optional(), expectedVersion: z.number().int().positive().optional() }).strict();
+const budgetDecisionSchema = z.object({ decision: z.enum(['approved', 'rejected']), reason: z.string().trim().min(3).optional(), budgetAvailableAmount: z.number().nonnegative().optional(), committedAmount: z.number().nonnegative().optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(), approvalReference: z.string().trim().min(2).max(120).optional(), expectedVersion: z.number().int().positive().optional() }).strict().superRefine((value, ctx) => {
+  if (value.decision === 'rejected' && !value.reason) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['reason'], message: 'A reason is required when rejecting a budget' });
+  if (value.committedAmount !== undefined && value.budgetAvailableAmount !== undefined && value.committedAmount > value.budgetAvailableAmount) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['committedAmount'], message: 'Commitment cannot exceed available budget' });
+});
 const expenditureSchema = z.object({ key: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,80}$/), amount: z.number().positive(), currency: z.string().regex(/^[A-Z]{3}$/), purpose: z.string().trim().min(10), budgetKey: z.string().min(1), procurementKey: z.string().optional() }).strict();
 const projectAcceptSchema = z.object({ projectKey: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,80}$/), title: z.string().trim().min(3), tasks: z.array(z.object({ taskKey: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,80}$/), title: z.string().trim().min(3), assigneeId: z.string().min(1), supervisorId: z.string().min(1), dueAt: z.string().datetime() }).strict()).min(1) }).strict();
 const taskEvidenceSchema = z.object({ evidence: z.record(z.string(), z.unknown()) }).strict();
@@ -145,6 +149,7 @@ export function createApp(repo: Repository) {
   });
   registerAttachmentRoutes(app, repo, can, canReadCase, roleForModule);
   registerMessagingRoutes(app, repo);
+  registerProcurementPhaseGRoutes(app, repo);
   registerSession7Routes(app, repo);
   registerSession8Routes(app, repo);
   registerPhase2Routes(app, repo);
@@ -173,7 +178,83 @@ export function createApp(repo: Repository) {
 
   app.get('/api/finance/budget-requests', requireRoles('finance', 'second_leader', 'first_dean'), async (req, res) => { try { const records = await repo.listRecords('finance-budget-request'); return res.json({ records }); } catch (error) { return respondError(res, error); } });
   app.post('/api/finance/budget-requests', requireRoles('finance', 'second_leader'), async (req, res) => { try { const input = budgetRequestSchema.parse(req.body); const record = await repo.putRecord('finance-budget-request', input.key, { ...input, status: 'pending', requestedBy: req.user!.id }, req.user!.id); await repo.audit(req.user!.id, 'finance-budget-request-created', 'finance-budget-request', record.id, evidence(record.payload)); return res.status(201).json({ record }); } catch (error) { return respondError(res, error); } });
-  app.patch('/api/finance/budget-requests/:key/decision', requireRoles('finance', 'second_leader'), async (req, res) => { try { const input = budgetDecisionSchema.parse(req.body); const existing = await repo.getRecord('finance-budget-request', routeParam(req, 'key')); if (!existing) return res.status(404).json({ error: 'Budget request not found' }); if (existing.payload.status !== 'pending') return res.status(409).json({ error: 'Budget request has already been decided' }); const updated = await repo.withTransaction(async tx => { const row = await tx.putRecord('finance-budget-request', routeParam(req, 'key'), { ...existing.payload, status: input.decision, decisionReason: input.reason, decidedBy: req.user!.id, decidedAt: new Date().toISOString() }, req.user!.id, input.expectedVersion ?? existing.version); await tx.audit(req.user!.id, `finance-budget-${input.decision}`, 'finance-budget-request', row.id, evidence({ before: existing.payload, after: row.payload })); const procurementKey = typeof existing.payload.procurementKey === 'string' ? existing.payload.procurementKey : undefined; if (procurementKey) { const procurement = await tx.getRecord('procurement-management', procurementKey); if (procurement) { const procurementUpdated = await tx.putRecord('procurement-management', procurementKey, { ...procurement.payload, budgetStatus: input.decision, budgetDecisionBy: req.user!.id, budgetDecisionAt: new Date().toISOString() }, req.user!.id, procurement.version); await tx.audit(req.user!.id, `procurement-budget-${input.decision}`, 'procurement-requisition', procurementUpdated.id, evidence({ budgetKey: row.recordKey, decision: input.decision })); } } return row; }); return res.json({ record: updated }); } catch (error) { return respondError(res, error); } });
+  app.patch('/api/finance/budget-requests/:key/decision', requireRoles('finance', 'second_leader'), async (req, res) => {
+    try {
+      const input = budgetDecisionSchema.parse(req.body);
+      const budgetKey = routeParam(req, 'key');
+      const existing = await repo.getRecord('finance-budget-request', budgetKey);
+      if (!existing) return res.status(404).json({ error: 'Budget request not found' });
+      if (existing.payload.status !== 'pending') return res.status(409).json({ error: 'Budget request has already been decided' });
+      if (input.decision === 'approved' && existing.payload.departmentRequestKey && (input.budgetAvailableAmount === undefined || input.committedAmount === undefined || !input.currency || input.committedAmount <= 0)) {
+        return res.status(400).json({ error: 'Phase G approvals require available budget, a positive commitment, and currency' });
+      }
+      const updated = await repo.withTransaction(async tx => {
+        const now = new Date().toISOString();
+        const row = await tx.putRecord('finance-budget-request', budgetKey, {
+          ...existing.payload,
+          status: input.decision,
+          decisionReason: input.reason,
+          ...(input.budgetAvailableAmount !== undefined ? { budgetAvailableAmount: input.budgetAvailableAmount } : {}),
+          ...(input.committedAmount !== undefined ? { committedAmount: input.committedAmount, amount: input.committedAmount } : {}),
+          ...(input.currency ? { currency: input.currency } : {}),
+          ...(input.approvalReference ? { approvalReference: input.approvalReference } : {}),
+          decidedBy: req.user!.id,
+          decidedAt: now,
+        }, req.user!.id, input.expectedVersion ?? existing.version);
+        await tx.audit(req.user!.id, `finance-budget-${input.decision}`, 'finance-budget-request', row.id, evidence({ before: existing.payload, after: row.payload }));
+        const procurementKey = typeof existing.payload.procurementKey === 'string' ? existing.payload.procurementKey : undefined;
+        let procurement: Awaited<ReturnType<typeof tx.getRecord>> | null = null;
+        if (procurementKey) {
+          procurement = await tx.getRecord('procurement-management', procurementKey);
+          if (procurement) {
+            const procurementUpdated = await tx.putRecord('procurement-management', procurementKey, {
+              ...procurement.payload,
+              budgetStatus: input.decision,
+              budgetDecisionBy: req.user!.id,
+              budgetDecisionAt: now,
+              ...(input.budgetAvailableAmount !== undefined ? { budgetAvailableAmount: input.budgetAvailableAmount } : {}),
+              ...(input.committedAmount !== undefined ? { committedAmount: input.committedAmount } : {}),
+              ...(input.currency ? { currency: input.currency } : {}),
+              ...(input.approvalReference ? { approvalReference: input.approvalReference } : {}),
+            }, req.user!.id, procurement.version);
+            await tx.audit(req.user!.id, `procurement-budget-${input.decision}`, 'procurement-requisition', procurementUpdated.id, evidence({ budgetKey: row.recordKey, decision: input.decision }));
+          }
+        }
+        const departmentRequestKey = String(existing.payload.departmentRequestKey ?? procurement?.payload.departmentRequestKey ?? '');
+        let departmentRequest: Awaited<ReturnType<typeof tx.getRecord>> | null = null;
+        if (departmentRequestKey) {
+          departmentRequest = await tx.getRecord('department-request', departmentRequestKey);
+          if (departmentRequest) {
+            const requestUpdated = await tx.putRecord('department-request', departmentRequestKey, {
+              ...departmentRequest.payload,
+              financeStatus: input.decision,
+              financeDecisionReason: input.reason,
+              ...(input.budgetAvailableAmount !== undefined ? { budgetAvailableAmount: input.budgetAvailableAmount } : {}),
+              ...(input.committedAmount !== undefined ? { committedAmount: input.committedAmount } : {}),
+              ...(input.currency ? { approvedCurrency: input.currency } : {}),
+              ...(input.approvalReference ? { approvalReference: input.approvalReference } : {}),
+              updatedAt: now,
+            }, req.user!.id, departmentRequest.version);
+            departmentRequest = requestUpdated;
+          }
+        }
+        const [procurementPeople, departmentPeople] = await Promise.all([
+          tx.listPeopleByRole('procurement'),
+          departmentRequest?.payload.department ? tx.listPeopleByDepartment(String(departmentRequest.payload.department)) : Promise.resolve([]),
+        ]);
+        await Promise.all([...new Set([String(existing.payload.requestedBy ?? ''), ...procurementPeople.map(person => person.id), ...departmentPeople.map(person => person.id)].filter(Boolean))].map(id => tx.notify(
+          id,
+          `finance-budget-${input.decision}`,
+          `Budget ${input.decision}`,
+          `${String(existing.payload.title)}: ${input.reason ?? `Finance recorded ${input.decision}.`}`,
+          'finance-budget-request',
+          row.recordKey,
+        )));
+        return row;
+      });
+      return res.json({ record: updated });
+    } catch (error) { return respondError(res, error); }
+  });
   app.get('/api/finance/expenditures', requireRoles('finance', 'second_leader', 'first_dean'), async (_req, res) => { try { return res.json({ records: await repo.listRecords('finance-expenditure') }); } catch (error) { return respondError(res, error); } });
   app.post('/api/finance/expenditures', requireRoles('finance', 'second_leader'), async (req, res) => { try { const input = expenditureSchema.parse(req.body); const budget = await repo.getRecord('finance-budget-request', input.budgetKey); if (!budget || budget.payload.status !== 'approved') return res.status(409).json({ error: 'An approved budget request is required before recording expenditure' }); const record = await repo.putRecord('finance-expenditure', input.key, { ...input, recordedBy: req.user!.id, recordedAt: new Date().toISOString() }, req.user!.id); await repo.audit(req.user!.id, 'finance-expenditure-recorded', 'finance-expenditure', record.id, evidence(record.payload)); return res.status(201).json({ record }); } catch (error) { return respondError(res, error); } });
 
@@ -237,8 +318,79 @@ export function createApp(repo: Repository) {
   const procurementView = (record: { id: string; recordKey: string; version: number; createdAt: string; updatedAt: string; payload: Record<string, unknown> }) => ({ ...record, ...(record.payload as ProcurementRecord), progress: procurementProgress(record.payload as unknown as ProcurementRecord) });
   app.get('/api/procurement/requisitions', requireRoles('first_dean', 'second_leader', 'third_dean', 'procurement', 'finance', 'teacher'), async (req, res) => { try { const records = await repo.listRecords('procurement-management'); return res.json({ stages: procurementStages, stageRoles: procurementStageRoles, records: records.map(procurementView) }); } catch (error) { return respondError(res, error); } });
   app.post('/api/procurement/requisitions', requireRoles('third_dean', 'teacher', 'procurement'), async (req, res) => { try { const input = validateProcurementRequest(req.body); const record = await repo.putRecord('procurement-management', input.key, { ...input, stage: 'request', requestedBy: req.user!.id }, req.user!.id); await repo.audit(req.user!.id, 'procurement-request-created', 'procurement-requisition', record.id, evidence(record.payload)); return res.status(201).json({ record: procurementView(record) }); } catch (error) { return respondError(res, error); } });
-  app.patch('/api/procurement/requisitions/:key/stage', async (req, res) => { try { const input = transitionSchema.parse(req.body); const existing = await repo.getRecord('procurement-management', req.params.key); if (!existing) return res.status(404).json({ error: 'Requisition not found' }); const current = String(existing.payload.stage) as ProcurementStage; const next = nextProcurementStage(current, input.stage); if (!procurementRoleAllowed(next, req.user!.roles)) return res.status(403).json({ error: `This stage requires one of: ${procurementStageRoles[next].join(', ')}` }); if (current === 'budget-check' && existing.payload.budgetStatus === 'rejected') throw new Error('PROCUREMENT_BUDGET_REJECTED'); if (current === 'budget-check' && existing.payload.budgetStatus !== 'approved') throw new Error('PROCUREMENT_BUDGET_PENDING'); const transitionFields = Object.fromEntries(Object.entries(input).filter(([key]) => !['stage', 'expectedVersion'].includes(key))); if (next === 'award') { const supplierId = String((transitionFields.supplierId ?? existing.payload.supplierId) ?? ''); if (supplierId) { const supplier = await repo.getRecord('supplier-intelligence', supplierId); if (!supplier || supplier.payload.verificationStatus !== 'verified') return res.status(409).json({ error: 'A verified supplier is required before awarding procurement' }); } } const candidate = { ...existing.payload, ...transitionFields } as unknown as ProcurementRecord; if (!procurementStageIsComplete(candidate, current) || !procurementStageIsComplete(candidate, next)) throw new Error('PROCUREMENT_STAGE_INCOMPLETE'); const updated = await repo.withTransaction(async tx => { const budgetKey = `procurement-${req.params.key}`; if (next === 'budget-check' && !(await tx.getRecord('finance-budget-request', budgetKey))) { const budget = await tx.putRecord('finance-budget-request', budgetKey, { key: budgetKey, title: `Budget check: ${candidate.title}`, amount: candidate.amount, currency: candidate.currency, purpose: candidate.justification, procurementKey: req.params.key, status: 'pending', requestedBy: candidate.requestedBy }, req.user!.id); await tx.audit(req.user!.id, 'finance-budget-request-created-from-procurement', 'finance-budget-request', budget.id, evidence({ procurementKey: req.params.key })); for (const financeUser of await tx.listPeopleByRole('finance')) await tx.notify(financeUser.id, 'budget-approval-required', 'Procurement budget approval required', `Procurement ${candidate.title} is waiting for Finance approval.`, 'procurement-requisition', req.params.key); }
-      const row = await tx.putRecord('procurement-management', req.params.key, { ...candidate, ...(next === 'budget-check' ? { budgetStatus: 'pending', budgetRequestKey: budgetKey } : {}), stage: next, lastTransitionBy: req.user!.id, lastTransitionAt: new Date().toISOString() }, req.user!.id, input.expectedVersion ?? existing.version); await tx.audit(req.user!.id, `procurement-stage-${current}-to-${next}`, 'procurement-requisition', row.id, evidence({ before: existing.payload, after: row.payload })); return row; }); return res.json({ record: procurementView(updated) }); } catch (error) { return respondError(res, error); } });
+  app.patch('/api/procurement/requisitions/:key/stage', async (req, res) => {
+    try {
+      const input = transitionSchema.parse(req.body);
+      const key = routeParam(req, 'key');
+      const existing = await repo.getRecord('procurement-management', key);
+      if (!existing) return res.status(404).json({ error: 'Requisition not found' });
+      const current = String(existing.payload.stage) as ProcurementStage;
+      const next = nextProcurementStage(current, input.stage);
+      if (!procurementRoleAllowed(next, req.user!.roles)) return res.status(403).json({ error: `This stage requires one of: ${procurementStageRoles[next].join(', ')}` });
+      if (current === 'budget-check' && existing.payload.budgetStatus === 'rejected') throw new Error('PROCUREMENT_BUDGET_REJECTED');
+      if (current === 'budget-check' && existing.payload.budgetStatus !== 'approved') throw new Error('PROCUREMENT_BUDGET_PENDING');
+      const transitionFields = Object.fromEntries(Object.entries(input).filter(([field]) => !['stage', 'expectedVersion'].includes(field)));
+      if (next === 'award') {
+        const supplierId = String((transitionFields.supplierId ?? existing.payload.supplierId) ?? '');
+        if (supplierId) {
+          const supplier = await repo.getRecord('supplier-intelligence', supplierId);
+          if (!supplier || supplier.payload.verificationStatus !== 'verified') return res.status(409).json({ error: 'A verified supplier is required before awarding procurement' });
+        }
+      }
+      const candidate = { ...existing.payload, ...transitionFields } as unknown as ProcurementRecord;
+      if (!procurementStageIsComplete(candidate, current) || !procurementStageIsComplete(candidate, next)) throw new Error('PROCUREMENT_STAGE_INCOMPLETE');
+      const updated = await repo.withTransaction(async tx => {
+        const budgetKey = `procurement-${key}`;
+        if (next === 'budget-check' && !(await tx.getRecord('finance-budget-request', budgetKey))) {
+          const budget = await tx.putRecord('finance-budget-request', budgetKey, {
+            key: budgetKey,
+            title: `Budget check: ${candidate.title}`,
+            amount: candidate.amount,
+            currency: candidate.currency,
+            purpose: candidate.justification,
+            procurementKey: key,
+            departmentRequestKey: existing.payload.departmentRequestKey,
+            status: 'pending',
+            requestedBy: candidate.requestedBy,
+          }, req.user!.id);
+          await tx.audit(req.user!.id, 'finance-budget-request-created-from-procurement', 'finance-budget-request', budget.id, evidence({ procurementKey: key }));
+          for (const financeUser of await tx.listPeopleByRole('finance')) await tx.notify(financeUser.id, 'budget-approval-required', 'Procurement budget approval required', `Procurement ${candidate.title} is waiting for Finance approval.`, 'procurement-requisition', key);
+        }
+        const now = new Date().toISOString();
+        const row = await tx.putRecord('procurement-management', key, {
+          ...candidate,
+          ...(next === 'budget-check' ? { budgetStatus: 'pending', budgetRequestKey: budgetKey } : {}),
+          stage: next,
+          lastTransitionBy: req.user!.id,
+          lastTransitionAt: now,
+        }, req.user!.id, input.expectedVersion ?? existing.version);
+        await tx.audit(req.user!.id, `procurement-stage-${current}-to-${next}`, 'procurement-requisition', row.id, evidence({ before: existing.payload, after: row.payload }));
+        const departmentRequestKey = String(existing.payload.departmentRequestKey ?? '');
+        if (departmentRequestKey) {
+          const departmentRequest = await tx.getRecord('department-request', departmentRequestKey);
+          if (departmentRequest) {
+            const requestUpdated = await tx.putRecord('department-request', departmentRequestKey, {
+              ...departmentRequest.payload,
+              status: next === 'closure' ? String(existing.payload.outcome ?? 'completed') : 'in-procurement',
+              procurementStage: next,
+              ...(next === 'budget-check' ? { financeStatus: 'pending' } : {}),
+              updatedAt: now,
+            }, req.user!.id, departmentRequest.version);
+            const [departmentPeople, procurementPeople] = await Promise.all([
+              tx.listPeopleByDepartment(String(requestUpdated.payload.department ?? '')),
+              tx.listPeopleByRole('procurement'),
+            ]);
+            const statusText = next === 'budget-check' ? 'is awaiting Finance budget review' : `moved to ${next}`;
+            for (const id of new Set([String(requestUpdated.payload.requesterId ?? ''), ...departmentPeople.map(person => person.id), ...procurementPeople.map(person => person.id)].filter(Boolean))) {
+              await tx.notify(id, 'procurement-stage-updated', 'Procurement request updated', `${String(requestUpdated.payload.title)} ${statusText}.`, 'department-request', departmentRequestKey);
+            }
+          }
+        }
+        return row;
+      });
+      return res.json({ record: procurementView(updated) });
+    } catch (error) { return respondError(res, error); }
+  });
   app.post('/api/innovation/ideas/:caseKey/procurement-request', requireRoles('student', 'teacher', 'third_dean', 'first_dean'), async (req, res) => { try { const caseKey = Array.isArray(req.params.caseKey) ? req.params.caseKey[0] : req.params.caseKey; const idea = await repo.getDomainCase('innovation-incubation', caseKey); if (!idea) return res.status(404).json({ error: 'Idea not found' }); const stage = String(idea.data.lifecycleStage ?? idea.data.stage ?? ''); if (stage !== 'Prototype Development') return res.status(409).json({ error: 'An idea can generate procurement only at Prototype Development stage' }); const input = validateProcurementRequest({ ...req.body, sourceIdeaCaseKey: idea.caseKey, sourceIdeaTitle: idea.title }); const record = await repo.putRecord('procurement-management', input.key, { ...input, stage: 'request', requestedBy: req.user!.id, sourceIdeaCaseKey: idea.caseKey, sourceIdeaTitle: idea.title }, req.user!.id); await repo.audit(req.user!.id, 'idea-generated-procurement-request', 'innovation-idea', idea.id, evidence({ ideaCaseKey: idea.caseKey, requisitionId: record.id })); await repo.audit(req.user!.id, 'procurement-request-created-from-idea', 'procurement-requisition', record.id, evidence(record.payload)); return res.status(201).json({ record: procurementView(record), sourceIdea: { caseKey: idea.caseKey, title: idea.title, stage } }); } catch (error) { return respondError(res, error); } });
 
   app.get('/api/notifications', async (req, res) => { try { return res.json({ notifications: await repo.listNotifications(req.user!.id) }); } catch (error) { return respondError(res, error); } });
