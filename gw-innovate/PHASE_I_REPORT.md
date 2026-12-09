@@ -25,4 +25,4 @@ Web typecheck/build/high-severity audit passed. Expo TypeScript, lint, public co
 - Deadline field precedence and the treatment of canceled/failed/closed procurement states: **[INSTITUTIONAL CONFIRMATION REQUIRED]**.
 - Department membership accuracy, notification retention, and external email/push delivery: **[INSTITUTIONAL CONFIRMATION REQUIRED]**. Only persisted in-app notifications are implemented.
 
-The Phase I implementation commit and four-job CI evidence will be recorded here after remote verification. No merge, deployment, or live Supabase change is authorized or performed.
+The Phase I implementation commit [`9d9f2dbfaeedb541bd1add9d4d00747b48b4524c`](https://github.com/saedhawwa23-rgb/Chatgpt-/commit/9d9f2dbfaeedb541bd1add9d4d00747b48b4524c) passed all four GitHub Actions jobs in [run 48356692336](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48356692336): backend, web, mobile, and fresh PostgreSQL migrations/security assertions. No merge, deployment, or live Supabase change was authorized or performed.
