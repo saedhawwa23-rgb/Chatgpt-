@@ -150,7 +150,7 @@ async function main() {
     expectStatus(ownerIdeaRead, 200, 'owner idea read');
     const outsiderIdeaRead = await request(app).get(`/api/systems/innovation-incubation/cases/${ideaKey}`).set('authorization', auth('student-other'));
     expectStatus(outsiderIdeaRead, 404, 'non-owner idea concealment');
-    assert.equal(outsiderFileRead.status, 401);
+    expectStatus(outsiderFileRead, 404, 'non-owner attachment concealment');
 
     const submitted = await request(app).post(`/api/systems/innovation-incubation/cases/${ideaKey}/submit`).set('authorization', auth('student')).send({ expectedVersion: 1 });
     expectStatus(submitted, 200, 'initial idea submission');
