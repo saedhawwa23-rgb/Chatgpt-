@@ -34,7 +34,7 @@ function expectStatus(response: { status: number; body: unknown }, expected: num
   assert.equal(response.status, expected, `${label}: ${JSON.stringify(response.body)}`);
 }
 
-async function createActor(role: string, department?: string) {
+async function createActor(role: string, department?: string, authorizationKey = role) {
   await pool.query('INSERT INTO public.gw_role(code,name) VALUES($1,$2) ON CONFLICT (code) DO NOTHING', [role, role]);
   const actor = await repo.createPerson({
     email: `phase-j-${role}-${suffix}@ci.test`,
@@ -45,7 +45,7 @@ async function createActor(role: string, department?: string) {
     department,
   });
   createdPeople.push(actor);
-  authorization.set(role, `Bearer ${await issueToken(actor)}`);
+  authorization.set(authorizationKey, `Bearer ${await issueToken(actor)}`);
   return actor;
 }
 
@@ -114,14 +114,14 @@ async function verifyProcessRestartPersistence() {
 async function main() {
   try {
     const student = await createActor('student', 'Engineering');
-    const teacher = await createActor('teacher', 'Engineering');
-    const otherTeacher = await createActor('teacher');
+    const teacher = await createActor('teacher', 'Engineering', 'teacher');
+    const otherTeacher = await createActor('teacher', undefined, 'teacher-other');
     const dean = await createActor('third_dean', 'Engineering');
     const second = await createActor('second_leader');
     const first = await createActor('first_dean');
     const finance = await createActor('finance');
     const procurement = await createActor('procurement', 'Engineering');
-    const outsider = await createActor('student', 'Other');
+    const outsider = await createActor('student', 'Other', 'student-other');
 
     const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', auth('student')).send({
       title: ideaTitle,
@@ -147,7 +147,7 @@ async function main() {
     const blockedDownload = await request(app).get(uploaded.body.attachment.downloadUrl).set('authorization', auth('student'));
     expectStatus(blockedDownload, 409, 'quarantined file download');
     const outsiderFileRead = await request(app).get(uploadPath).set('authorization', auth('student-other'));
-    // No separate token is provisioned for a second student account; use the other-department student instead.
+    // The other-department student has a distinct token and must not see the owner's attachment or idea.
     const ownerIdeaRead = await request(app).get(`/api/systems/innovation-incubation/cases/${ideaKey}`).set('authorization', auth('student'));
     expectStatus(ownerIdeaRead, 200, 'owner idea read');
     const outsiderIdeaRead = await request(app).get(`/api/systems/innovation-incubation/cases/${ideaKey}`).set('authorization', auth('student-other'));
@@ -387,6 +387,11 @@ async function main() {
       await pool.query('DELETE FROM public.gw_domain_case_link WHERE source_case_id IN (SELECT id FROM public.gw_domain_case WHERE owner_person_id = ANY($1::uuid[]) AND title = $2) OR target_case_id IN (SELECT id FROM public.gw_domain_case WHERE owner_person_id = ANY($1::uuid[]) AND title = $2)', [ids, ideaTitle]);
       await pool.query('DELETE FROM public.gw_domain_event WHERE case_id IN (SELECT id FROM public.gw_domain_case WHERE owner_person_id = ANY($1::uuid[]) AND title = $2)', [ids, ideaTitle]);
       await pool.query("DELETE FROM public.gw_domain_case WHERE owner_person_id = ANY($1::uuid[]) AND title = $2", [ids, ideaTitle]);
+      await pool.query('DELETE FROM public.gw_mentorship_meeting WHERE logged_by = ANY($1::uuid[]) OR assignment_id IN (SELECT id FROM public.gw_mentorship_assignment WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[]))', [ids]);
+      await pool.query('DELETE FROM public.gw_mentorship_objective WHERE created_by = ANY($1::uuid[]) OR assignment_id IN (SELECT id FROM public.gw_mentorship_assignment WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[]))', [ids]);
+      await pool.query('DELETE FROM public.gw_mentorship_assignment WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[])', [ids]);
+      await pool.query('DELETE FROM public.gw_mentorship_request WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[])');
+      await pool.query('DELETE FROM public.gw_person_role WHERE person_id = ANY($1::uuid[])', [ids]);
       await pool.query('DELETE FROM public.gw_person WHERE id = ANY($1::uuid[])', [ids]);
     }
     await pool.end();
