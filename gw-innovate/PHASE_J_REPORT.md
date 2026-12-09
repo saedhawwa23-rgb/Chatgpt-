@@ -2,7 +2,7 @@
 
 ## Scope
 
-Phase J adds a CI-executed PostgreSQL scenario covering the integrated idea-to-commercialization journey. The test uses a fresh PostgreSQL database created by GitHub Actions, applies migrations 001–019, creates synthetic role actors, drives the authenticated API, and removes its synthetic records in cleanup. It does not use live Supabase data or external notification delivery.
+Phase J adds a CI-executed PostgreSQL scenario covering the integrated idea-to-commercialization journey. The test uses a fresh PostgreSQL database created by GitHub Actions, applies migrations 001–019, creates synthetic role actors, drives the authenticated API, and closes the pool after the run. Because domain evidence is append-only, the test intentionally does not issue destructive cleanup against the evidence rows; the disposable PostgreSQL service is removed by CI after the job. It does not use live Supabase data or external notification delivery.
 
 The scenario covers:
 
@@ -34,7 +34,7 @@ Local checks completed successfully after the test corrections:
 - `git diff --check` passed before the documentation-only changes.
 - Local PostgreSQL E2E execution is **UNVERIFIED** because this sandbox has no PostgreSQL client/server or container runtime. The CI job is the authoritative PostgreSQL execution environment.
 
-The first CI run for the Phase J implementation, [run 48366912345](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48366912345), correctly started the fresh PostgreSQL job but failed during synthetic cleanup because the test attempted to delete `gw_person` rows before `gw_person_role` rows. The current correction deletes mentorship dependents and the role join rows before deleting synthetic people. A follow-up CI run is required for final Phase J acceptance.
+The first CI run for the Phase J implementation, [run 48366912345](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48366912345), correctly started the fresh PostgreSQL job but failed during synthetic cleanup because the test attempted to delete `gw_person` rows before `gw_person_role` rows. The next run, [48387804738](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48387804738), passed application, web, mobile, migration, RLS, and grant jobs but exposed a duplicate same-role email and an unbound cleanup parameter. After those fixes, [run 48388086708](https://github.com/saedhawwa23-rgb/Chatgpt-/actions/runs/48388086708) reached the append-only evidence guard during cleanup. The current correction removes destructive cleanup entirely and lets the fresh CI database preserve evidence until the service is discarded. A follow-up CI run is required for final Phase J acceptance.
 
 ## Institutional boundaries
 

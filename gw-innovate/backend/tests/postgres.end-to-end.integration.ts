@@ -7,7 +7,7 @@ import { Pool } from 'pg';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { issueToken } from '../src/auth.js';
-import { PgRepository, type Person } from '../src/repository.js';
+import { PgRepository } from '../src/repository.js';
 
 process.env.GW_JWT_SECRET = process.env.GW_JWT_SECRET ?? 'ci-phase-j-e2e-integration-secret';
 const pool = new Pool({
@@ -26,7 +26,6 @@ const requestKey = `e2e-request-${suffix}`;
 const budgetKey = `procurement-department-${requestKey}`;
 const startupKey = `e2e-startup-${suffix}`;
 const idempotencyKey = randomUUID();
-const createdPeople: Person[] = [];
 let serverProcess: ChildProcess | undefined;
 const authorization = new Map<string, string>();
 
@@ -44,7 +43,6 @@ async function createActor(role: string, department?: string, authorizationKey =
     approvalLevel: role === 'first_dean' ? 3 : 0,
     department,
   });
-  createdPeople.push(actor);
   authorization.set(authorizationKey, `Bearer ${await issueToken(actor)}`);
   return actor;
 }
@@ -376,24 +374,6 @@ async function main() {
     console.log('PostgreSQL Phase J end-to-end integration passed: quarantined idea upload, revise/resubmit review, mentorship, team messages, material and departmental requests, Finance, all 12 procurement stages, escalation, audit/notifications, startup commercialization, and persistence after a real API process restart.');
   } finally {
     await stopServer();
-    if (createdPeople.length) {
-      const ids = createdPeople.map(person => person.id);
-      await pool.query('DELETE FROM public.gw_startup_business WHERE founder_id = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_attachment WHERE uploaded_by = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_audit_event WHERE actor_person_id = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_notification WHERE recipient_person_id = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_record WHERE created_by = ANY($1::uuid[]) OR updated_by = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_technology_review WHERE submitted_by = ANY($1::uuid[]) OR reviewer_id = ANY($1::uuid[]) OR assigned_reviewer_id = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_domain_case_link WHERE source_case_id IN (SELECT id FROM public.gw_domain_case WHERE owner_person_id = ANY($1::uuid[]) AND title = $2) OR target_case_id IN (SELECT id FROM public.gw_domain_case WHERE owner_person_id = ANY($1::uuid[]) AND title = $2)', [ids, ideaTitle]);
-      await pool.query('DELETE FROM public.gw_domain_event WHERE case_id IN (SELECT id FROM public.gw_domain_case WHERE owner_person_id = ANY($1::uuid[]) AND title = $2)', [ids, ideaTitle]);
-      await pool.query("DELETE FROM public.gw_domain_case WHERE owner_person_id = ANY($1::uuid[]) AND title = $2", [ids, ideaTitle]);
-      await pool.query('DELETE FROM public.gw_mentorship_meeting WHERE logged_by = ANY($1::uuid[]) OR assignment_id IN (SELECT id FROM public.gw_mentorship_assignment WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[]))', [ids]);
-      await pool.query('DELETE FROM public.gw_mentorship_objective WHERE created_by = ANY($1::uuid[]) OR assignment_id IN (SELECT id FROM public.gw_mentorship_assignment WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[]))', [ids]);
-      await pool.query('DELETE FROM public.gw_mentorship_assignment WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_mentorship_request WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_person_role WHERE person_id = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_person WHERE id = ANY($1::uuid[])', [ids]);
-    }
     await pool.end();
   }
 }
