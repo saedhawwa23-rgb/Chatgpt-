@@ -216,7 +216,7 @@ async function main() {
     const teacherMessage = await request(app).post(`/api/messaging/conversations/${conversationKey}/messages`).set('authorization', auth('teacher')).send({ text: 'I will review the calibration logs.' });
     expectStatus(teacherMessage, 201, 'teacher project message');
     const hiddenConversation = await request(app).get(`/api/messaging/conversations/${conversationKey}/messages`).set('authorization', auth('student-other'));
-    expectStatus(hiddenConversation, 401, 'unauthenticated group messaging denial');
+    expectStatus(hiddenConversation, 404, 'nonparticipant group messaging concealment');
 
     const departmentRequest = await request(app).post('/api/department-requests').set('authorization', auth('student')).send({
       key: requestKey, requestType: 'material', title: 'Prototype sensor materials', projectKey, activityKey: 'build', activityTitle: 'Build the prototype',
