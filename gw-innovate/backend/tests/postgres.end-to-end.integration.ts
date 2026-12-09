@@ -37,7 +37,7 @@ function expectStatus(response: { status: number; body: unknown }, expected: num
 async function createActor(role: string, department?: string, authorizationKey = role) {
   await pool.query('INSERT INTO public.gw_role(code,name) VALUES($1,$2) ON CONFLICT (code) DO NOTHING', [role, role]);
   const actor = await repo.createPerson({
-    email: `phase-j-${role}-${suffix}@ci.test`,
+    email: `phase-j-${authorizationKey}-${suffix}@ci.test`,
     name: `Phase J ${role}`,
     passwordHash: 'not-used-in-integration-test',
     roles: [role],
@@ -390,7 +390,7 @@ async function main() {
       await pool.query('DELETE FROM public.gw_mentorship_meeting WHERE logged_by = ANY($1::uuid[]) OR assignment_id IN (SELECT id FROM public.gw_mentorship_assignment WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[]))', [ids]);
       await pool.query('DELETE FROM public.gw_mentorship_objective WHERE created_by = ANY($1::uuid[]) OR assignment_id IN (SELECT id FROM public.gw_mentorship_assignment WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[]))', [ids]);
       await pool.query('DELETE FROM public.gw_mentorship_assignment WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[])', [ids]);
-      await pool.query('DELETE FROM public.gw_mentorship_request WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[])');
+      await pool.query('DELETE FROM public.gw_mentorship_request WHERE student_id = ANY($1::uuid[]) OR teacher_id = ANY($1::uuid[])', [ids]);
       await pool.query('DELETE FROM public.gw_person_role WHERE person_id = ANY($1::uuid[])', [ids]);
       await pool.query('DELETE FROM public.gw_person WHERE id = ANY($1::uuid[])', [ids]);
     }
