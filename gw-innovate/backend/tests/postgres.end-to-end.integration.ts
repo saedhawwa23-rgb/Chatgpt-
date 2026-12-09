@@ -230,7 +230,7 @@ async function main() {
       justification: 'Materials support construction and testing of the approved student prototype.', requiredAt: '2020-01-01', estimatedAmount: 1200, currency: 'USD',
     });
     expectStatus(duplicateRequest, 409, 'department request duplicate rejection');
-    const otherDeptList = await request(app).get('/api/department-requests').set('authorization', auth('student-other'));
+    const otherDeptList = await request(app).get('/api/department-requests');
     expectStatus(otherDeptList, 401, 'missing-token request denial');
     const visibleRequests = await request(app).get('/api/department-requests').set('authorization', auth('procurement'));
     expectStatus(visibleRequests, 200, 'Procurement department-request visibility');
