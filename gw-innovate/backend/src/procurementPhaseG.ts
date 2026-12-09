@@ -222,6 +222,7 @@ export function registerProcurementPhaseGRoutes(app: Express, repo: Repository) 
               procurementStage: String(payload.stage ?? departmentRequest.payload.procurementStage),
               updatedAt: now,
             }, req.user!.id, departmentRequest.version);
+            await tx.audit(req.user!.id, input.outcome ? `department-request-procurement-${input.outcome}` : input.delayReason ? 'department-request-delay-recorded' : 'department-request-procurement-details-updated', 'department-request', requestUpdated.id, digest({ before: departmentRequest.payload, after: requestUpdated.payload }));
             await notifyDepartmentAndProcurement(tx, { requesterId: String(requestUpdated.payload.requesterId ?? ''), department: String(requestUpdated.payload.department ?? ''), kind: input.outcome ? `procurement-${input.outcome}` : input.delayReason ? 'procurement-delay-recorded' : 'procurement-record-updated', title: input.outcome ? `Request ${input.outcome}` : input.delayReason ? 'Procurement delay recorded' : 'Procurement record updated', body: input.outcome ? `${String(requestUpdated.payload.title)}: ${input.outcomeReason}` : input.delayReason ? `${String(requestUpdated.payload.title)}: ${input.delayReason}` : `${String(requestUpdated.payload.title)} procurement details were updated.`, entityType: 'department-request', entityId: requestKey });
           }
         }
@@ -282,6 +283,7 @@ export function registerProcurementPhaseGRoutes(app: Express, repo: Repository) 
           const departmentRequest = await tx.getRecord('department-request', departmentRequestKey);
           if (departmentRequest) {
             const updatedRequest = await tx.putRecord('department-request', departmentRequestKey, { ...departmentRequest.payload, paidAmount: alreadyPaid + input.amount, lastPaymentAt: input.paidAt, updatedAt: now }, req.user!.id, departmentRequest.version);
+            await tx.audit(req.user!.id, 'department-request-finance-payment-linked', 'department-request', updatedRequest.id, digest({ before: departmentRequest.payload, after: updatedRequest.payload }));
             requestPayload = updatedRequest.payload;
           }
         }
