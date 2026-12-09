@@ -23,7 +23,7 @@ const app = createApp(repo);
 const ideaTitle = `Phase J E2E ${suffix}`;
 const projectKey = `e2e-project-${suffix}`;
 const requestKey = `e2e-request-${suffix}`;
-const budgetKey = `procurement-department-${requestKey}`;
+const budgetKey = `department-${requestKey}`;
 const startupKey = `e2e-startup-${suffix}`;
 const idempotencyKey = randomUUID();
 let serverProcess: ChildProcess | undefined;
