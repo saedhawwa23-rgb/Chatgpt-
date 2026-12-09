@@ -76,6 +76,28 @@ export function registerPhase2Routes(app: Express, repo: Repository) {
     } catch (reason) { return error(res, reason); }
   });
 
+  app.patch('/api/leadership/actions/:key/resolve', async (req, res) => {
+    if (!req.user || !req.user.roles.includes('second_leader')) return res.status(403).json({ error: 'Only the Second Leader may resolve leadership actions' });
+    try {
+      const input = z.object({ resolution: z.string().trim().min(8).max(1200), expectedVersion: z.number().int().positive() }).strict().parse(req.body);
+      const key = Array.isArray(req.params.key) ? req.params.key[0] : req.params.key;
+      const existing = await repo.getRecord('leadership-action', key);
+      if (!existing) return res.status(404).json({ error: 'Leadership action not found' });
+      if (existing.payload.status !== 'open') return res.status(409).json({ error: 'Leadership action is already resolved' });
+      const target = await repo.getRecord(String(existing.payload.module), String(existing.payload.recordKey));
+      const action = await repo.withTransaction(async tx => {
+        const resolved = await tx.putRecord('leadership-action', key, { ...existing.payload, status: 'resolved', resolution: input.resolution, resolvedBy: req.user!.id, resolvedAt: new Date().toISOString() }, req.user!.id, input.expectedVersion);
+        await tx.audit(req.user!.id, 'leadership-action-resolved', String(existing.payload.module), String(existing.payload.recordKey), hash({ actionKey: key, resolution: input.resolution }));
+        if (target) {
+          const recipients = new Set([String(target.payload.responsibleOfficerId ?? ''), String(target.payload.requestedBy ?? ''), String(target.payload.requesterId ?? '')].filter(Boolean));
+          for (const recipient of recipients) await tx.notify(recipient, 'leadership-action-resolved', 'Leadership action resolved', input.resolution, 'leadership-action', key);
+        }
+        return resolved;
+      });
+      return res.json({ action });
+    } catch (reason) { return error(res, reason); }
+  });
+
   app.get('/api/leadership/team', leaderOnly, async (req, res) => {
     try {
       const query = String(req.query.query ?? '').trim().toLowerCase();

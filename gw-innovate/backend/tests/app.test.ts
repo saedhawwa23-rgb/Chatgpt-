@@ -404,6 +404,42 @@ describe('GW INNOVATE authenticated institutional API', () => {
     expect((await request(app).get('/api/leadership/actions').set('authorization', student)).status).toBe(403);
   });
 
+  it('lists delayed procurement and finance with deadlines, runs configured levels once, and audits resolution', async () => {
+    const first = `Bearer ${await token('first@gw.test')}`; const second = `Bearer ${await token('second@gw.test')}`; const procurement = `Bearer ${await token('procurement@gw.test')}`; const finance = `Bearer ${await token('finance@gw.test')}`; const student = `Bearer ${await token('student@gw.test')}`;
+    await repo.putRecord('procurement-management', 'phase-i-proc', { title: 'Overdue equipment', stage: 'tender', dueAt: '2020-01-01T00:00:00.000Z', delayReason: 'Supplier has not submitted a revised quote.', responsibleOfficerId: 'p-procurement', requestedBy: 'p-teacher', department: 'Engineering' }, 'p-procurement');
+    await repo.putRecord('finance-budget-request', 'phase-i-budget', { title: 'Overdue budget', status: 'pending', dueAt: '2020-01-02T00:00:00.000Z', delayReason: 'Supporting estimate is under review.', requestedBy: 'p-teacher', department: 'Engineering' }, 'p-finance');
+    expect((await request(app).get('/api/escalations/overdue').set('authorization', student)).status).toBe(403);
+    expect((await request(app).post('/api/escalations/procurement-finance/run').set('authorization', first).send({})).status).toBe(409);
+    expect((await request(app).put('/api/escalations/policy').set('authorization', second).send({ financeInitialDeadlineHours: 24, levels: [{ level: 1, afterHours: 0, notifyRoles: ['procurement', 'second_leader'] }] })).status).toBe(403);
+    const configured = await request(app).put('/api/escalations/policy').set('authorization', first).send({ financeInitialDeadlineHours: 24, levels: [{ level: 1, afterHours: 0, notifyRoles: ['procurement', 'second_leader'] }, { level: 2, afterHours: 24, notifyRoles: ['finance', 'first_dean', 'second_leader'] }] });
+    expect(configured.status).toBe(200); expect(configured.body.confirmationRequired).toBe(true);
+    const secondQueue = await request(app).get('/api/escalations/overdue').set('authorization', second);
+    expect(secondQueue.body.items).toHaveLength(2);
+    expect(secondQueue.body.items.find((item: { recordKey: string }) => item.recordKey === 'phase-i-proc')).toMatchObject({ responsibleOffice: 'Procurement', responsibleOfficerId: 'p-procurement', responsibleOfficerName: 'Procurement Officer', reason: 'Supplier has not submitted a revised quote.', originalDeadlineAt: '2020-01-01T00:00:00.000Z' });
+    expect(secondQueue.body.items[0].overdueSeconds).toBeGreaterThan(0);
+    const procurementQueue = await request(app).get('/api/escalations/overdue').set('authorization', procurement);
+    expect(procurementQueue.body.items.map((item: { recordKey: string }) => item.recordKey)).toEqual(['phase-i-proc']);
+    expect((await request(app).get('/api/escalations/overdue').set('authorization', finance)).body.items.map((item: { recordKey: string }) => item.recordKey)).toEqual(['phase-i-budget']);
+    expect((await request(app).post('/api/escalations/procurement-finance/run').set('authorization', student).send({})).status).toBe(403);
+    const run = await request(app).post('/api/escalations/procurement-finance/run').set('authorization', procurement).send({});
+    expect(run.status).toBe(200); expect(run.body.notified).toBe(2);
+    expect((await request(app).post('/api/escalations/procurement-finance/run').set('authorization', second).send({})).body.notified).toBe(0);
+    expect(repo.audits.filter(row => row.action.startsWith('procurement-finance-escalated-level-')).length).toBe(2);
+    expect((await repo.listNotifications('p-teacher')).some(row => row.kind === 'procurement-finance-escalation')).toBe(true);
+    expect((await repo.listNotifications('p-second')).some(row => row.kind === 'procurement-finance-escalation')).toBe(true);
+    const updatedTarget = await repo.getRecord('procurement-management', 'phase-i-proc');
+    expect(updatedTarget?.payload.lastEscalationLevel).toBe(2);
+    expect((await request(app).patch('/api/escalations/procurement-management/phase-i-proc/resolution').set('authorization', procurement).send({ resolution: 'Supplier quote received and reviewed.', expectedVersion: updatedTarget!.version })).status).toBe(403);
+    const resolved = await request(app).patch('/api/escalations/procurement-management/phase-i-proc/resolution').set('authorization', second).send({ resolution: 'Supplier quote received and reviewed.', expectedVersion: updatedTarget!.version });
+    expect(resolved.status).toBe(200); expect(resolved.body.record.payload.escalationResolution).toBe('Supplier quote received and reviewed.');
+    expect((await request(app).get('/api/escalations/overdue').set('authorization', second)).body.items.map((item: { recordKey: string }) => item.recordKey)).toEqual(['phase-i-budget']);
+    expect(repo.audits.some(row => row.action === 'procurement-finance-escalation-resolved' && row.entityId === resolved.body.record.id)).toBe(true);
+    const reopened = await request(app).patch('/api/procurement/requisitions/phase-i-proc/details').set('authorization', procurement).send({ expectedVersion: resolved.body.record.version, delayReason: 'Supplier missed the replacement delivery commitment.' });
+    expect(reopened.status).toBe(200); expect(reopened.body.record.payload.lastEscalationLevel).toBe(0); expect(reopened.body.record.payload.escalationClosedAt).toBeNull();
+    expect((await request(app).get('/api/escalations/overdue').set('authorization', second)).body.items.map((item: { recordKey: string }) => item.recordKey)).toEqual(['phase-i-proc', 'phase-i-budget']);
+    expect(repo.audits.some(row => row.action === 'procurement-escalation-reopened' && row.entityId === reopened.body.record.id)).toBe(true);
+  });
+
   it('creates and updates shared records with server-side system authorization and owner checks', async () => {
     const admin = `Bearer ${await token('admin@gw.test')}`; const student = `Bearer ${await token('student@gw.test')}`; const teacher = `Bearer ${await token('teacher@gw.test')}`;
     expect((await request(app).post('/api/shared-records').send({})).status).toBe(401);

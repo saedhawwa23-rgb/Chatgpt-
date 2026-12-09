@@ -15,6 +15,7 @@ import { registerAttachmentRoutes } from './attachmentRoutes.js';
 import { registerSharedRecordRoutes } from './sharedRecords.js';
 import { registerMessagingRoutes } from './messaging.js';
 import { registerProcurementPhaseGRoutes } from './procurementPhaseG.js';
+import { registerEscalationRoutes } from './escalations.js';
 
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
@@ -150,6 +151,7 @@ export function createApp(repo: Repository) {
   registerAttachmentRoutes(app, repo, can, canReadCase, roleForModule);
   registerMessagingRoutes(app, repo);
   registerProcurementPhaseGRoutes(app, repo);
+  registerEscalationRoutes(app, repo);
   registerSession7Routes(app, repo);
   registerSession8Routes(app, repo);
   registerPhase2Routes(app, repo);

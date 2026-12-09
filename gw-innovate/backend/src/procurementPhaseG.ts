@@ -192,6 +192,7 @@ export function registerProcurementPhaseGRoutes(app: Express, repo: Repository) 
       }
       const now = new Date().toISOString();
       const delayEvents = [...(Array.isArray(existing.payload.delayEvents) ? existing.payload.delayEvents : []), ...(input.delayReason ? [{ reason: input.delayReason, recordedBy: req.user.id, recordedAt: now }] : [])];
+      const reopensEscalation = Boolean(existing.payload.escalationClosedAt && (input.delayReason || input.dueAt));
       const updated = await repo.withTransaction(async tx => {
         const payload: Record<string, unknown> = {
           ...existing.payload,
@@ -200,6 +201,7 @@ export function registerProcurementPhaseGRoutes(app: Express, repo: Repository) 
           ...(input.delayReason ? { delayReason: input.delayReason, delayEvents } : {}),
           ...(input.supplierId ? { supplierId: input.supplierId } : {}),
           ...(quote ? { quotes: [...(Array.isArray(existing.payload.quotes) ? existing.payload.quotes : []), quote] } : {}),
+          ...(reopensEscalation ? { escalationClosedAt: null, escalationResolution: null, escalationResolvedBy: null, lastEscalationLevel: 0, lastEscalatedAt: null, escalationReopenedAt: now, escalationReopenedBy: req.user!.id } : {}),
           ...(input.outcome ? { stage: 'closure', outcome: input.outcome, outcomeReason: input.outcomeReason, outcomeBy: req.user!.id, outcomeAt: now } : {}),
           updatedAt: now,
           detailsUpdatedBy: req.user!.id,
@@ -207,6 +209,7 @@ export function registerProcurementPhaseGRoutes(app: Express, repo: Repository) 
         };
         const row = await tx.putRecord('procurement-management', key, payload, req.user!.id, input.expectedVersion);
         await tx.audit(req.user!.id, input.outcome ? `procurement-${input.outcome}` : 'procurement-record-updated', 'procurement-requisition', row.id, digest({ before: existing.payload, after: row.payload }));
+        if (reopensEscalation) await tx.audit(req.user!.id, 'procurement-escalation-reopened', 'procurement-requisition', row.id, digest({ reason: input.delayReason ?? 'deadline-updated', at: now }));
         const requestKey = String(existing.payload.departmentRequestKey ?? '');
         if (requestKey) {
           const departmentRequest = await tx.getRecord('department-request', requestKey);
