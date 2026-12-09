@@ -24,6 +24,7 @@ const ideaTitle = `Phase J E2E ${suffix}`;
 const projectKey = `e2e-project-${suffix}`;
 const requestKey = `e2e-request-${suffix}`;
 const budgetKey = `department-${requestKey}`;
+const financeBudgetKey = `procurement-${budgetKey}`;
 const startupKey = `e2e-startup-${suffix}`;
 const idempotencyKey = randomUUID();
 let serverProcess: ChildProcess | undefined;
@@ -275,7 +276,7 @@ async function main() {
     requisition = await repo.getRecord('procurement-management', budgetKey);
     assert(requisition);
 
-    const financeDenied = await request(app).patch(`/api/finance/budget-requests/${budgetKey}/decision`).set('authorization', auth('student')).send({ decision: 'approved' });
+    const financeDenied = await request(app).patch(`/api/finance/budget-requests/${financeBudgetKey}/decision`).set('authorization', auth('student')).send({ decision: 'approved' });
     expectStatus(financeDenied, 403, 'student Finance decision denial');
     const transition = async (stage: string, role: string, expectedVersion: number, fields: Record<string, unknown> = {}) => {
       const response = await request(app).patch(`/api/procurement/requisitions/${budgetKey}/stage`).set('authorization', auth(role)).send({ stage, expectedVersion, ...fields });
@@ -287,7 +288,7 @@ async function main() {
     const staleStage = await request(app).patch(`/api/procurement/requisitions/${budgetKey}/stage`).set('authorization', auth('procurement')).send({ stage: 'budget-check', expectedVersion: 1, budgetReference: 'BUDGET-E2E' });
     expectStatus(staleStage, 409, 'stale procurement transition retry');
     await transition('budget-check', 'procurement', requisition.version, { budgetReference: `BUDGET-${suffix}` });
-    const financeApproval = await request(app).patch(`/api/finance/budget-requests/${budgetKey}/decision`).set('authorization', auth('finance')).send({
+    const financeApproval = await request(app).patch(`/api/finance/budget-requests/${financeBudgetKey}/decision`).set('authorization', auth('finance')).send({
       decision: 'approved', reason: 'Approved for synthetic CI verification.', budgetAvailableAmount: 5000, committedAmount: 1200, currency: 'USD', approvalReference: `FIN-${suffix}`, expectedVersion: 1,
     });
     expectStatus(financeApproval, 200, 'Finance budget approval');
