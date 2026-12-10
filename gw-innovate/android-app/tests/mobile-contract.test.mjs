@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const app = await readFile(new URL('../App.tsx', import.meta.url), 'utf8');
+const messaging = await readFile(new URL('../MessagingMobile.tsx', import.meta.url), 'utf8');
+const i18n = await readFile(new URL('../i18n.tsx', import.meta.url), 'utf8');
 
 test('mobile client validates API URLs before making requests', () => {
   assert.match(app, /url\.protocol === 'https:'/);
@@ -61,4 +63,18 @@ test('mobile Technology Review dashboard exposes assignment-scoped Phase D asses
 
 test('mobile Mentorship workspace exposes discovery, request, inbox, assignment and escalation contracts', () => {
   for (const label of ['/api/mentorship/teachers', '/api/mentorship/requests', '/api/mentorship/assignments', 'Available teachers', 'Send mentorship request', 'Teacher Mentorship Inbox', 'Active assignments', '[INSTITUTIONAL CONFIRMATION REQUIRED]']) assert.ok(app.includes(label), `expected mentorship control: ${label}`);
+});
+
+
+test('mobile UX hides unavailable systems and exposes instant EN / Amharic switching', () => {
+  assert.match(app, /visible\.map/);
+  assert.match(app, /LanguageSwitcher/);
+  assert.doesNotMatch(app, /Role access required/);
+  assert.match(i18n, /EN \/ አማ/);
+});
+
+test('mobile messaging uses Gifted Chat and has no obsolete polling copy', () => {
+  assert.match(messaging, /react-native-gifted-chat/);
+  assert.match(messaging, /GiftedChat/);
+  assert.doesNotMatch(messaging, /Polling every five seconds/);
 });

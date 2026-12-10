@@ -250,6 +250,16 @@ describe('GW INNOVATE authenticated institutional API', () => {
   });
 
   it('returns exactly the 15 official system names with canonical non-duplicating slugs', async () => { const accessToken = await token('admin@gw.test'); const response = await request(app).get('/api/systems').set('authorization', `Bearer ${accessToken}`); expect(response.status).toBe(200); expect(response.body.systems.map((system: { name: string }) => system.name)).toEqual(domainSystemDefinitions.map(system => system.name)); expect(response.body.systems.map((system: { slug: string }) => system.slug)).toEqual(domainSystemDefinitions.map(system => system.slug)); expect(response.body.systems.every((system: { workflowStatus: string }) => system.workflowStatus === 'configuration-required')).toBe(true); });
+  it('filters the systems directory by authenticated role without returning inaccessible cards', async () => {
+    const student = await request(app).get('/api/systems').set('authorization', `Bearer ${await token('student@gw.test')}`);
+    expect(student.status).toBe(200);
+    expect(student.body.systems.map((system: { slug: string }) => system.slug)).toEqual(['innovation-incubation', 'student-teacher-network', 'industry-opportunities', 'communication-reporting']);
+    expect(student.body.systems.every((system: { available: boolean }) => system.available)).toBe(true);
+    const finance = await request(app).get('/api/systems').set('authorization', `Bearer ${await token('finance@gw.test')}`);
+    expect(finance.body.systems.map((system: { slug: string }) => system.slug)).toEqual(['finance-administration', 'procurement-management']);
+    const procurement = await request(app).get('/api/systems').set('authorization', `Bearer ${await token('procurement@gw.test')}`);
+    expect(procurement.body.systems.map((system: { slug: string }) => system.slug)).toEqual(['procurement-management', 'supplier-market-intelligence', 'project-resource-management']);
+  });
 
   it('denies student opportunity posting and supports audited, notified, sequential student applications', async () => {
     const student = `Bearer ${await token('student@gw.test')}`;
