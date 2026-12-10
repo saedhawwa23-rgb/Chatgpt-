@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
@@ -8,6 +8,7 @@ import * as Sharing from 'expo-sharing';
 type ResourceType = 'case' | 'record' | 'startup' | 'conversation';
 type Attachment = { id: string; fileName: string; contentType: string; byteSize: number; contentHash: string; uploadedBy: string; createdAt: string; downloadUrl: string };
 type PendingFile = { uri: string; name: string; type: string; size: number; uploadKey: string; progress: number; state: 'ready' | 'uploading' | 'failed' | 'done'; message?: string };
+export type AttachmentQueueHandle = { uploadQueued: (resourceKey: string, resourceQualifier?: string) => Promise<boolean> };
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ACCEPTED = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'ppt', 'pptx', 'txt', 'rtf', 'md', 'zip', 'odt', 'ods', 'odp']);
@@ -27,20 +28,24 @@ const makeUploadKey = () => {
 const sizeLabel = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const safeName = (value: string) => value.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'attachment';
 
-export function AttachmentPanel({ base, token, resourceType, resourceKey, resourceQualifier, title = 'Attachments', onUploaded }: { base: string; token: string; resourceType: ResourceType; resourceKey: string; resourceQualifier?: string; title?: string; onUploaded?: (id: string) => void }) {
+export const AttachmentPanel = forwardRef<AttachmentQueueHandle, { base: string; token: string; resourceType: ResourceType; resourceKey?: string; resourceQualifier?: string; title?: string; onUploaded?: (id: string) => void; autoUploadOnSave?: boolean }>(function AttachmentPanel({ base, token, resourceType, resourceKey, resourceQualifier, title = 'Attachments', onUploaded }, ref) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
+  const [queuedResourceKey, setQueuedResourceKey] = useState(resourceKey);
+  const [queuedQualifier, setQueuedQualifier] = useState(resourceQualifier);
+  const effectiveResourceKey = resourceKey ?? queuedResourceKey;
+  const effectiveQualifier = resourceQualifier ?? queuedQualifier;
   const parentPath = resourceType === 'conversation'
-    ? `/api/messaging/conversations/${encodeURIComponent(resourceKey)}/attachments`
+    ? `/api/messaging/conversations/${encodeURIComponent(effectiveResourceKey ?? '')}/attachments`
     : resourceType === 'case'
-    ? `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(resourceQualifier ?? '')}/${encodeURIComponent(resourceKey)}`
+    ? `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(effectiveQualifier ?? '')}/${encodeURIComponent(effectiveResourceKey ?? '')}`
     : resourceType === 'record'
-      ? `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(resourceQualifier ?? '')}/${encodeURIComponent(resourceKey)}`
-      : `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(resourceKey)}`;
+      ? `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(effectiveQualifier ?? '')}/${encodeURIComponent(effectiveResourceKey ?? '')}`
+      : `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(effectiveResourceKey ?? '')}`;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -75,7 +80,7 @@ export function AttachmentPanel({ base, token, resourceType, resourceKey, resour
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open the photo picker'); }
   };
 
-  const upload = (item: PendingFile) => {
+  const upload = useCallback((item: PendingFile): Promise<boolean> => new Promise(resolve => {
     setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'uploading', progress: 0, message: '' } : row));
     setError(''); setNotice('');
     const body = new FormData();
@@ -94,22 +99,31 @@ export function AttachmentPanel({ base, token, resourceType, resourceKey, resour
       if (xhr.status >= 200 && xhr.status < 300) {
         if (typeof result.attachment?.id === 'string') onUploaded?.(result.attachment.id);
         setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'done', progress: 100, message: 'Uploaded successfully' } : row));
-        setNotice(`${item.name} uploaded successfully.`); void load();
+        setNotice(`${item.name} uploaded successfully.`); void load(); resolve(true);
       } else {
         const message = result.error ?? `Upload failed (${xhr.status || 'network error'})`;
-        setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'failed', message } : row)); setError(message);
+        setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'failed', message } : row)); setError(message); resolve(false);
       }
     };
     xhr.onerror = () => {
       const message = 'Network error during upload. Retry is safe; the same idempotency key prevents duplicate files.';
-      setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'failed', message } : row)); setError(message);
+      setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'failed', message } : row)); setError(message); resolve(false);
     };
     xhr.ontimeout = () => {
       const message = 'Upload timed out. Retry is safe; the same idempotency key prevents duplicate files.';
-      setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'failed', message } : row)); setError(message);
+      setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'failed', message } : row)); setError(message); resolve(false);
     };
     xhr.send(body);
-  };
+  }), [base, load, onUploaded, parentPath, token]);
+
+  useImperativeHandle(ref, () => ({
+    async uploadQueued(resourceKey: string, resourceQualifier?: string) {
+      setQueuedResourceKey(resourceKey); setQueuedQualifier(resourceQualifier);
+      const ready = pending.filter(item => item.state === 'ready' || item.state === 'failed');
+      const results = await Promise.all(ready.map(item => upload(item)));
+      return results.every(Boolean);
+    },
+  }), [pending, upload]);
 
   const download = async (item: Attachment) => {
     setOpening(item.id); setError('');
@@ -130,7 +144,7 @@ export function AttachmentPanel({ base, token, resourceType, resourceKey, resour
     <View style={styles.listHead}><Text style={styles.listTitle}>Saved attachments</Text><Pressable accessibilityRole="button" disabled={loading} onPress={() => void load()}><Text style={styles.refresh}>{loading ? 'Refreshing…' : 'Refresh'}</Text></Pressable></View>
     {loading && !attachments.length ? <ActivityIndicator color="#246BFD" /> : attachments.length ? attachments.map(item => <View key={item.id} style={styles.row}><View style={{ flex: 1 }}><Text numberOfLines={2} style={styles.fileName}>{item.fileName}</Text><Text style={styles.meta}>{sizeLabel(item.byteSize)} · {item.contentType} · {new Date(item.createdAt).toLocaleDateString()}</Text></View><Pressable accessibilityRole="button" disabled={opening === item.id} onPress={() => void download(item)} style={styles.uploadButton}>{opening === item.id ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.uploadText}>Open</Text>}</Pressable></View>) : <Text style={styles.empty}>{loading ? 'Loading saved files…' : 'No files are attached to this record yet.'}</Text>}
   </View>;
-}
+});
 
 const styles = StyleSheet.create({
   panel: { backgroundColor: '#FFFFFF', borderColor: '#DDE5EF', borderWidth: 1, borderRadius: 16, padding: 14, gap: 10 }, heading: { flexDirection: 'row', alignItems: 'center' }, title: { color: '#1F2B3A', fontSize: 14, fontWeight: '800' }, hint: { color: '#65758B', fontSize: 10, lineHeight: 15, marginTop: 3 }, pickerRow: { flexDirection: 'row', gap: 8 }, secondaryButton: { flex: 1, minHeight: 40, borderRadius: 11, backgroundColor: '#EAF1FF', borderColor: '#D4E2FF', borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 }, buttonText: { color: '#1F2B3A', fontSize: 10, fontWeight: '800' }, row: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderColor: '#EDF1F5', paddingTop: 9 }, fileName: { color: '#1F2B3A', fontSize: 11, fontWeight: '700' }, meta: { color: '#65758B', fontSize: 9, lineHeight: 14, marginTop: 2 }, track: { height: 5, borderRadius: 4, backgroundColor: '#EAF1FF', overflow: 'hidden', marginTop: 5 }, fill: { height: 5, backgroundColor: '#246BFD' }, uploadButton: { minWidth: 62, height: 34, borderRadius: 10, backgroundColor: '#246BFD', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 9 }, uploadText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' }, listHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, borderColor: '#EDF1F5', paddingTop: 9, marginTop: 2 }, listTitle: { color: '#1F2B3A', fontSize: 11, fontWeight: '800' }, refresh: { color: '#246BFD', fontSize: 10, fontWeight: '700' }, empty: { color: '#65758B', fontSize: 10 }, error: { color: '#B83C44', fontSize: 10 }, success: { color: '#0C8C86', fontSize: 10, fontWeight: '700' },

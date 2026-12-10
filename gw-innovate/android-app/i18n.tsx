@@ -113,6 +113,8 @@ const translations: Record<string, string> = {
   "No pending Startup Support Requests.": "በመጠባበቅ ላይ ያሉ የጀማሪ ኩባንያ ድጋፍ ጥያቄዎች የሉም።",
   "Business name": "የንግድ ስም",
   "Innovation Idea key": "የፈጠራ ሀሳብ ቁልፍ",
+  "Team members (use institutional IDs where possible)": "የቡድን አባላት (በተቻለ መጠን የተቋም መለያዎችን ይጠቀሙ)",
+  "Participating departments": "ተሳታፊ ክፍሎች",
   "Create startup": "ጀማሪ ኩባንያ ይፍጠሩ",
   "· founder": "· መስራች",
   "Lifecycle:": "የሕይወት ዑደት:",
