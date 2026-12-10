@@ -158,7 +158,16 @@ export function createApp(repo: Repository) {
   app.get('/api/me', async (req, res) => res.json({ user: req.user }));
   app.post('/api/admin/users', requireFirstDean, async (req, res) => { try { const input = staffCreationSchema.parse(req.body); if (await repo.findPersonByEmail(input.email)) return res.status(409).json({ error: 'An account with this email already exists' }); const person = await repo.createPerson({ email: input.email.toLowerCase(), name: input.name, passwordHash: await hashPassword(input.password), roles: input.roles, approvalLevel: input.approvalLevel, department: input.department }); await repo.audit(req.user!.id, 'create-user', 'person', person.id); return res.status(201).json({ id: person.id, email: person.email, name: person.name, roles: person.roles, approvalLevel: person.approvalLevel, department: person.department }); } catch (error) { if (error instanceof Error && 'code' in error && (error as { code?: string }).code === '23505') return res.status(409).json({ error: 'An account with this email already exists' }); return respondError(res, error); } });
 
-  const systemsResponse = (user: AuthUser) => ({ systems: domainSystemDefinitions.map((system, index) => ({ id: `gw-${String(index + 1).padStart(2, '0')}`, ...system, status: 'PARTIALLY_IMPLEMENTED', workflowStatus: 'configuration-required', available: can(user, moduleRoleAllowlist[system.slug] ?? []) || (system.slug === 'industry-opportunities' && user.roles.includes('student')) || (system.slug === 'communication-reporting' && user.roles.length > 0) })) });
+  const systemsResponse = (user: AuthUser) => {
+    const explicitVisibility: Record<string, string[]> = {
+      student: ['innovation-incubation', 'student-teacher-network', 'industry-opportunities', 'communication-reporting'],
+      finance: ['finance-administration', 'procurement-management'],
+      procurement: ['procurement-management', 'supplier-market-intelligence', 'project-resource-management'],
+    };
+    const scopedSlugs = new Set(user.roles.flatMap(role => explicitVisibility[role] ?? []));
+    const hasExplicitScope = user.roles.some(role => explicitVisibility[role]);
+    return { systems: domainSystemDefinitions.map((system, index) => ({ id: `gw-${String(index + 1).padStart(2, '0')}`, ...system, status: 'PARTIALLY_IMPLEMENTED', workflowStatus: 'configuration-required', available: hasExplicitScope ? scopedSlugs.has(system.slug) : can(user, moduleRoleAllowlist[system.slug] ?? []) || (system.slug === 'industry-opportunities' && user.roles.includes('student')) || (system.slug === 'communication-reporting' && user.roles.length > 0) })).filter(system => system.available) };
+  };
   app.get('/api/systems', (req, res) => res.json(systemsResponse(req.user!)));
   app.get('/api/system-definitions', (req, res) => res.json(systemsResponse(req.user!)));
   app.get('/api/dashboard', async (req, res) => { try { return res.json({ systems: systemsResponse(req.user!).systems.map(({ fields: _fields, ...system }) => system), recentAudit: await repo.listAudit(20), notifications: await repo.listNotifications(req.user!.id) }); } catch (error) { return respondError(res, error); } });

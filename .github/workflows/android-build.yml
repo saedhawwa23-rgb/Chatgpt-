@@ -9,7 +9,7 @@ on:
       - '.github/workflows/android-build.yml'
       - '.github/workflows/reusable-checks.yml'
   push:
-    branches: [main, feature/gw-innovate-expo-mobile-platform]
+    branches: [main, feature/gw-innovate-expo-mobile-platform, fix/student-ux-chat-language]
     paths:
       - 'gw-innovate/**'
       - 'gw-innovate/android-app/**'

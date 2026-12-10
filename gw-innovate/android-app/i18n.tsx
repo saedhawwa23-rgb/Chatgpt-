@@ -1,9 +1,39 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { Pressable, Text } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 export type Language = 'en' | 'am';
 const STORAGE_KEY = 'gw-innovate-language';
 const translations: Record<string, string> = {
+  'Messages': 'መልዕክቶች',
+  'Secure institutional conversations': 'የተቋሙ ደህንነታቸው የተጠበቁ ውይይቶች',
+  'Conversations': 'ውይይቶች',
+  'Start a conversation': 'ውይይት ይጀምሩ',
+  'Create conversation': 'ውይይት ይፍጠሩ',
+  'Search conversation history': 'የውይይት ታሪክ ይፈልጉ',
+  'Search messages': 'መልዕክቶችን ይፈልጉ',
+  'Write a message': 'መልዕክት ይጻፉ',
+  'Send': 'ላክ',
+  'Attach file': 'ፋይል አያይዝ',
+  'Chat images and documents': 'የውይይት ምስሎችና ሰነዶች',
+  'Open secure attachment': 'ደህንነቱ የተጠበቀ አባሪ ይክፈቱ',
+  'Your conversations': 'ውይይቶችዎ',
+  'Select a conversation or create a new secure channel.': 'ውይይት ይምረጡ ወይም አዲስ ደህንነቱ የተጠበቀ ጣቢያ ይፍጠሩ፤',
+  'Private 1-to-1': 'የግል 1-ለ-1',
+  'Project group': 'የፕሮጀክት ቡድን',
+  'Department channel': 'የክፍል ጣቢያ',
+  'Mentorship': 'አማካሪነት',
+  'direct': 'የግል',
+  'project': 'ፕሮጀክት',
+  'department': 'ክፍል',
+  'mentorship': 'አማካሪነት',
+  'Domain intake available': 'የዘርፍ መቀበያ ይገኛል',
+  'Available institutional systems': 'የሚገኙ ተቋማዊ ስርዓቶች',
+  'Available systems': 'የሚገኙ ስርዓቶች',
+  "Innovation & Incubation": 'ፈጠራ እና ኢንኩቤሽን',
+  "Student & Teacher Network": 'የተማሪ እና የመምህር ኔትወርክ',
+  "Industry & Opportunities": 'ኢንዱስትሪ እና ዕድሎች',
+  "Communication & Reporting": 'ግንኙነት እና ሪፖርት',
   "Create your student account to join GW INNOVATE.": "ወደ GW INNOVATE ለመቀላቀል የተማሪ መለያዎን ይፍጠሩ።",
   "Full name": "ሙሉ ስም",
   "Your full name": "ሙሉ ስምዎን ያስገቡ",
@@ -455,7 +485,6 @@ const translations: Record<string, string> = {
   "Cross-system relationship recorded. The source case version and history were updated.": "በስርዓቶች መካከል ያለው ግንኙነት ተመዝግቧል። የምንጭ ጉዳዩ ስሪትና ታሪክ ተዘምነዋል።",
   "Could not link these cases": "እነዚህን ጉዳዮች ማገናኘት አልተቻለም",
   "No assigned role": "የተመደበ ሚና የለም",
-  "Domain intake available": "የዘርፉ ማስገቢያ ይገኛል",
   "Access not assigned": "መዳረሻ አልተመደበም",
   "Start a draft": "ረቂቅ ጀምር",
   "Save draft": "ረቂቅ አስቀምጥ",
@@ -589,13 +618,9 @@ const translations: Record<string, string> = {
   "Leadership & Governance": "አመራርና አስተዳደር",
   "Finance & Administration": "ፋይናንስ እና አስተዳደር",
   "Supplier & Market Intelligence": "አቅራቢዎች እና የገበያ መረጃ",
-  "Innovation & Incubation": "ፈጠራ እና ማቀፊያ",
-  "Student & Teacher Network": "የተማሪዎች እና የመምህራን አውታረ መረብ",
   "Research & Laboratories": "ምርምር እና ላቦራቶሪዎች",
   "Contracts & Partnerships": "ውሎች እና አጋርነቶች",
   "Startup & Business Hub": "የጀማሪ ኩባንያዎች እና የንግድ ማዕከል",
-  "Industry & Opportunities": "ኢንዱስትሪ እና ዕድሎች",
-  "Communication & Reporting": "ግንኙነት እና ሪፖርት አቀራረብ",
   "Analytics & Transparency": "ትንታኔ እና ግልጽነት",
   "Attach File": "ፋይል አያይዝ",
   "Amount": "መጠን",
@@ -623,7 +648,6 @@ const translations: Record<string, string> = {
   "stage": "ደረጃ",
   "amount": "በጀት",
   "title": "ርዕስ",
-  "department": "ክፍል",
   "search": "ቡድን ፈልግ",
   "Queued": "በመዘጋጀት ላይ",
   "Create intake": "የመቀበያ መዝገብ ፍጠር",
@@ -695,5 +719,5 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 export function useI18n() { return useContext(Context); }
 export function LanguageSwitcher() {
   const { language, setLanguage } = useI18n();
-  return <label className="language-switcher">{t('Language')}<select aria-label={t('Language')} value={language} onChange={event => setLanguage(event.target.value as Language)}><option value="en">English</option><option value="am">አማርኛ</option></select></label>;
+  return <Pressable accessibilityRole="button" accessibilityLabel="EN / አማ" onPress={() => setLanguage(language === 'en' ? 'am' : 'en')} style={{ borderWidth: 1, borderColor: '#DDE5EF', borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7, backgroundColor: '#FFFFFF' }}><Text style={{ color: '#1F2B3A', fontWeight: '800' }}>{language === 'en' ? 'EN / አማ' : 'አማ / EN'}</Text></Pressable>;
 }
