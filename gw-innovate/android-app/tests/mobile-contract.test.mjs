@@ -21,6 +21,13 @@ test('mobile client exposes authenticated navigation and core case actions', () 
   }
 });
 
+test('student Innovation & Incubation view uses the server-owned dashboard and shows returned statuses', () => {
+  assert.match(app, /system\?\.slug === 'innovation-incubation' && user\.roles\.includes\('student'\)/);
+  assert.ok(app.includes("'/api/innovation/ideas/dashboard'"));
+  for (const label of ['studentStatus', 'nextStep', 'Register an idea', 'Idea key:']) assert.ok(app.includes(label), `expected student dashboard element: ${label}`);
+  assert.match(app, /Incubation decisions and idea attachments are not available in this view/);
+});
+
 test('mobile client exposes domain-specific procurement lifecycle controls', () => {
   for (const label of ['/api/procurement/requisitions', 'expectedVersion', 'Advance to', '12-stage lifecycle', 'stage.status', 'budgetReference', 'purchaseOrderReference']) {
     assert.match(app, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
@@ -41,4 +48,17 @@ test('mobile app exposes Session 7 navigation and dedicated feature panels', asy
   }
   for (const status of ['under_review', 'accepted', 'rejected']) assert.ok(session7.includes(status), `expected application status ${status}`);
   assert.match(session7, /\[INSTITUTIONAL CONFIRMATION REQUIRED\]/);
+});
+
+
+test('mobile Technology Review dashboard exposes assignment-scoped Phase D assessment controls', async () => {
+  const session8 = await readFile(new URL('../Session8Mobile.tsx', import.meta.url), 'utf8');
+  for (const label of ['/technology/reviews', 'feasibilityAssessment', 'decisionReason', 'requiredMaterials', 'requiredLaboratories', 'technicalSupport', 'Recommendation: approval, rejection, or revision']) {
+    assert.ok(session8.includes(label), `expected Phase D review control: ${label}`);
+  }
+});
+
+
+test('mobile Mentorship workspace exposes discovery, request, inbox, assignment and escalation contracts', () => {
+  for (const label of ['/api/mentorship/teachers', '/api/mentorship/requests', '/api/mentorship/assignments', 'Available teachers', 'Send mentorship request', 'Teacher Mentorship Inbox', 'Active assignments', '[INSTITUTIONAL CONFIRMATION REQUIRED]']) assert.ok(app.includes(label), `expected mentorship control: ${label}`);
 });

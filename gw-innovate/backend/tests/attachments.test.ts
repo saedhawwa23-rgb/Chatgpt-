@@ -83,6 +83,20 @@ describe('authenticated persistent attachments', () => {
     expect(repo.attachments.size).toBe(0);
   });
 
+  it('stores Idea uploads in quarantine, hides them from listings, and blocks download pending institutional release policy', async () => {
+    const student = await bearer('student@gw.test');
+    await repo.createDomainCase({ systemSlug: 'innovation-incubation', caseKey: 'idea-scan-gated', title: 'Scan-gated idea', data: {}, ownerId: 'p-student' });
+    const path = '/api/attachments/cases/innovation-incubation/idea-scan-gated';
+    const uploaded = await upload(path, student, Buffer.from('%PDF-1.7\nidea'), 'idea.pdf', 'application/pdf', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    expect(uploaded.status).toBe(201); expect(uploaded.body.attachment.scanStatus).toBe('quarantined');
+    expect(uploaded.body.attachment.releaseNotice).toContain('[INSTITUTIONAL CONFIRMATION REQUIRED]');
+    expect(repo.attachments.size).toBe(1);
+    const listed = await request(app).get(path).set('authorization', student);
+    expect(listed.status).toBe(200); expect(listed.body.attachments).toHaveLength(0);
+    const downloaded = await request(app).get(`/api/attachments/${uploaded.body.attachment.id}/download`).set('authorization', student);
+    expect(downloaded.status).toBe(409); expect(downloaded.body.error).toMatch(/quarantined|malware scanning/i);
+  });
+
   it('retries idempotently without duplicate bytes and rejects using that retry key for a different payload', async () => {
     const teacher = await bearer('teacher@gw.test');
     const pdf = Buffer.from('%PDF-1.7\nretry-safe');

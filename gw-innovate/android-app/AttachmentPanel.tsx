@@ -1,19 +1,18 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from 'react';
-import { t as translate } from './i18n';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
-type ResourceType = 'case' | 'record' | 'startup';
+type ResourceType = 'case' | 'record' | 'startup' | 'conversation';
 type Attachment = { id: string; fileName: string; contentType: string; byteSize: number; contentHash: string; uploadedBy: string; createdAt: string; downloadUrl: string };
 type PendingFile = { uri: string; name: string; type: string; size: number; uploadKey: string; progress: number; state: 'ready' | 'uploading' | 'failed' | 'done'; message?: string };
 export type AttachmentQueueHandle = { uploadQueued: (resourceKey: string, resourceQualifier?: string) => Promise<boolean> };
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ACCEPTED = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'ppt', 'pptx', 'txt', 'rtf', 'md', 'zip', 'odt', 'ods', 'odp']);
-const PATHS: Record<ResourceType, string> = { case: 'cases', record: 'records', startup: 'startups' };
+const PATHS: Record<ResourceType, string> = { case: 'cases', record: 'records', startup: 'startups', conversation: 'conversations' };
 const extOf = (name: string) => name.split('.').pop()?.toLowerCase() ?? '';
 const mimeFor = (name: string, hinted?: string | null) => {
   if (hinted && hinted !== 'application/octet-stream') return hinted;
@@ -29,20 +28,26 @@ const makeUploadKey = () => {
 const sizeLabel = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const safeName = (value: string) => value.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'attachment';
 
-export const AttachmentPanel = forwardRef<AttachmentQueueHandle, { base: string; token: string; resourceType: ResourceType; resourceKey?: string; resourceQualifier?: string; title?: string; autoUploadOnSave?: boolean }>(function AttachmentPanel({ base, token, resourceType, resourceKey, resourceQualifier, title = 'Attachments', autoUploadOnSave = false }, ref) {
+export const AttachmentPanel = forwardRef<AttachmentQueueHandle, { base: string; token: string; resourceType: ResourceType; resourceKey?: string; resourceQualifier?: string; title?: string; onUploaded?: (id: string) => void; autoUploadOnSave?: boolean }>(function AttachmentPanel({ base, token, resourceType, resourceKey, resourceQualifier, title = 'Attachments', onUploaded }, ref) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
-  const pathFor = (key?: string, qualifier = resourceQualifier) => !key ? '' : resourceType === 'case' || resourceType === 'record'
-    ? `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(qualifier ?? '')}/${encodeURIComponent(key)}`
-    : `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(key)}`;
-  const parentPath = pathFor(resourceKey);
+  const [queuedResourceKey, setQueuedResourceKey] = useState(resourceKey);
+  const [queuedQualifier, setQueuedQualifier] = useState(resourceQualifier);
+  const effectiveResourceKey = resourceKey ?? queuedResourceKey;
+  const effectiveQualifier = resourceQualifier ?? queuedQualifier;
+  const parentPath = resourceType === 'conversation'
+    ? `/api/messaging/conversations/${encodeURIComponent(effectiveResourceKey ?? '')}/attachments`
+    : resourceType === 'case'
+    ? `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(effectiveQualifier ?? '')}/${encodeURIComponent(effectiveResourceKey ?? '')}`
+    : resourceType === 'record'
+      ? `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(effectiveQualifier ?? '')}/${encodeURIComponent(effectiveResourceKey ?? '')}`
+      : `/api/attachments/${PATHS[resourceType]}/${encodeURIComponent(effectiveResourceKey ?? '')}`;
 
   const load = useCallback(async () => {
-    if (!parentPath) return;
     setLoading(true);
     try {
       const response = await fetch(`${base.replace(/\/+$/, '')}${parentPath}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
@@ -75,14 +80,13 @@ export const AttachmentPanel = forwardRef<AttachmentQueueHandle, { base: string;
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open the photo picker'); }
   };
 
-  const upload = (item: PendingFile, uploadPath = parentPath): Promise<boolean> => new Promise(resolve => {
-    if (!uploadPath) { setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'failed', message: 'Save the draft before uploading this file.' } : row)); resolve(false); return; }
+  const upload = useCallback((item: PendingFile): Promise<boolean> => new Promise(resolve => {
     setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'uploading', progress: 0, message: '' } : row));
     setError(''); setNotice('');
     const body = new FormData();
     body.append('file', { uri: item.uri, name: item.name, type: item.type } as unknown as Blob);
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${base.replace(/\/+$/, '')}${uploadPath}`);
+    xhr.open('POST', `${base.replace(/\/+$/, '')}${parentPath}`);
     xhr.timeout = 120000;
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.setRequestHeader('Idempotency-Key', item.uploadKey);
@@ -93,8 +97,9 @@ export const AttachmentPanel = forwardRef<AttachmentQueueHandle, { base: string;
       let result: any = {};
       try { result = JSON.parse(xhr.responseText); } catch { /* unexpected body is reported by status below */ }
       if (xhr.status >= 200 && xhr.status < 300) {
+        if (typeof result.attachment?.id === 'string') onUploaded?.(result.attachment.id);
         setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'done', progress: 100, message: 'Uploaded successfully' } : row));
-        setNotice(`${item.name} uploaded successfully.`); resolve(true);
+        setNotice(`${item.name} uploaded successfully.`); void load(); resolve(true);
       } else {
         const message = result.error ?? `Upload failed (${xhr.status || 'network error'})`;
         setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'failed', message } : row)); setError(message); resolve(false);
@@ -109,16 +114,16 @@ export const AttachmentPanel = forwardRef<AttachmentQueueHandle, { base: string;
       setPending(rows => rows.map(row => row.uploadKey === item.uploadKey ? { ...row, state: 'failed', message } : row)); setError(message); resolve(false);
     };
     xhr.send(body);
-  });
+  }), [base, load, onUploaded, parentPath, token]);
 
-  useImperativeHandle(ref, () => ({ async uploadQueued(key, qualifier) {
-    const targetPath = pathFor(key, qualifier);
-    const queued = pending.filter(item => item.state === 'ready' || item.state === 'failed');
-    if (!queued.length) return true;
-    setError(''); setNotice('');
-    const results = await Promise.all(queued.map(item => upload(item, targetPath)));
-    return results.every(Boolean);
-  } }), [pending, resourceQualifier, resourceType, base, token]);
+  useImperativeHandle(ref, () => ({
+    async uploadQueued(resourceKey: string, resourceQualifier?: string) {
+      setQueuedResourceKey(resourceKey); setQueuedQualifier(resourceQualifier);
+      const ready = pending.filter(item => item.state === 'ready' || item.state === 'failed');
+      const results = await Promise.all(ready.map(item => upload(item)));
+      return results.every(Boolean);
+    },
+  }), [pending, upload]);
 
   const download = async (item: Attachment) => {
     setOpening(item.id); setError('');
@@ -132,12 +137,12 @@ export const AttachmentPanel = forwardRef<AttachmentQueueHandle, { base: string;
   };
 
   return <View style={styles.panel}>
-    <View style={styles.heading}><View style={{ flex: 1 }}><Text style={styles.title}>{title}</Text><Text style={styles.hint}>{translate("Photos, PDF, Word, Excel and common project files · max 10 MiB each")}</Text></View></View>
-    <View style={styles.pickerRow}><Pressable accessibilityRole="button" onPress={() => void choosePhotos()} style={styles.secondaryButton}><Text style={styles.buttonText}>{translate("Choose photos")}</Text></Pressable><Pressable accessibilityRole="button" onPress={() => void chooseDocuments()} style={styles.secondaryButton}><Text style={styles.buttonText}>{translate("Browse files")}</Text></Pressable></View>
-    {!!error && <Text accessibilityRole="alert" style={styles.error}>{translate(error)}</Text>}{!!notice && <Text accessibilityRole="status" style={styles.success}>{translate(notice)}</Text>}
-    {pending.map(item => <View key={item.uploadKey} style={styles.row}><View style={{ flex: 1 }}><Text numberOfLines={1} style={styles.fileName}>{item.name}</Text><Text style={styles.meta}>{sizeLabel(item.size)} {translate("·") + ' '}{item.state === 'uploading' ? `Uploading ${item.progress}%` : item.message ?? item.state}</Text>{item.state === 'uploading' && <View style={styles.track}><View style={[styles.fill, { width: `${Math.max(1, item.progress)}%` }]} /></View>}</View>{item.state === 'uploading' ? <ActivityIndicator color="#246BFD" /> : item.state === 'done' ? <Text style={styles.success}>{translate("Uploaded")}</Text> : resourceKey ? <Pressable accessibilityRole="button" onPress={() => upload(item)} style={styles.uploadButton}><Text style={styles.uploadText}>{translate(item.state === 'failed' ? 'Retry' : 'Upload')}</Text></Pressable> : <Text style={styles.meta}>{translate('Queued')}</Text>}</View>)}
-    {resourceKey && <><View style={styles.listHead}><Text style={styles.listTitle}>{translate("Saved attachments")}</Text><Pressable accessibilityRole="button" disabled={loading} onPress={() => void load()}><Text style={styles.refresh}>{loading ? 'Refreshing…' : 'Refresh'}</Text></Pressable></View>
-    {loading && !attachments.length ? <ActivityIndicator color="#246BFD" /> : attachments.length ? attachments.map(item => <View key={item.id} style={styles.row}><View style={{ flex: 1 }}><Text numberOfLines={2} style={styles.fileName}>{item.fileName}</Text><Text style={styles.meta}>{sizeLabel(item.byteSize)} {translate("·") + ' '}{item.contentType} {translate("·") + ' '}{new Date(item.createdAt).toLocaleDateString()}</Text></View><Pressable accessibilityRole="button" disabled={opening === item.id} onPress={() => void download(item)} style={styles.uploadButton}>{opening === item.id ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.uploadText}>{translate("Open")}</Text>}</Pressable></View>) : <Text style={styles.empty}>{translate(loading ? 'Loading saved files…' : 'No files are attached to this record yet.')}</Text>}</>}
+    <View style={styles.heading}><View style={{ flex: 1 }}><Text style={styles.title}>{title}</Text><Text style={styles.hint}>Photos, PDF, Word, Excel and common project files · max 10 MiB each</Text></View></View>
+    <View style={styles.pickerRow}><Pressable accessibilityRole="button" onPress={() => void choosePhotos()} style={styles.secondaryButton}><Text style={styles.buttonText}>Choose photos</Text></Pressable><Pressable accessibilityRole="button" onPress={() => void chooseDocuments()} style={styles.secondaryButton}><Text style={styles.buttonText}>Browse files</Text></Pressable></View>
+    {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}{!!notice && <Text accessibilityRole="status" style={styles.success}>{notice}</Text>}
+    {pending.map(item => <View key={item.uploadKey} style={styles.row}><View style={{ flex: 1 }}><Text numberOfLines={1} style={styles.fileName}>{item.name}</Text><Text style={styles.meta}>{sizeLabel(item.size)} · {item.state === 'uploading' ? `Uploading ${item.progress}%` : item.message ?? item.state}</Text>{item.state === 'uploading' && <View style={styles.track}><View style={[styles.fill, { width: `${Math.max(1, item.progress)}%` }]} /></View>}</View>{item.state === 'uploading' ? <ActivityIndicator color="#246BFD" /> : item.state === 'done' ? <Text style={styles.success}>Uploaded</Text> : <Pressable accessibilityRole="button" onPress={() => upload(item)} style={styles.uploadButton}><Text style={styles.uploadText}>{item.state === 'failed' ? 'Retry' : 'Upload'}</Text></Pressable>}</View>)}
+    <View style={styles.listHead}><Text style={styles.listTitle}>Saved attachments</Text><Pressable accessibilityRole="button" disabled={loading} onPress={() => void load()}><Text style={styles.refresh}>{loading ? 'Refreshing…' : 'Refresh'}</Text></Pressable></View>
+    {loading && !attachments.length ? <ActivityIndicator color="#246BFD" /> : attachments.length ? attachments.map(item => <View key={item.id} style={styles.row}><View style={{ flex: 1 }}><Text numberOfLines={2} style={styles.fileName}>{item.fileName}</Text><Text style={styles.meta}>{sizeLabel(item.byteSize)} · {item.contentType} · {new Date(item.createdAt).toLocaleDateString()}</Text></View><Pressable accessibilityRole="button" disabled={opening === item.id} onPress={() => void download(item)} style={styles.uploadButton}>{opening === item.id ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.uploadText}>Open</Text>}</Pressable></View>) : <Text style={styles.empty}>{loading ? 'Loading saved files…' : 'No files are attached to this record yet.'}</Text>}
   </View>;
 });
 

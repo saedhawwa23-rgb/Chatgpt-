@@ -8,7 +8,9 @@
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:live": "tsx tests/live.integration.ts",
+    "test:postgres-e2e": "tsx tests/postgres.end-to-end.integration.ts",
     "test:postgres-analytics": "tsx tests/postgres.analytics.integration.ts",
+    "test:postgres-ci": "npm run test:postgres-analytics && npm run test:postgres-e2e",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
