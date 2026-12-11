@@ -78,6 +78,38 @@ describe('GW INNOVATE authenticated institutional API', () => {
     const revised = await request(app).get('/api/innovation/ideas/dashboard').set('authorization', student);
     expect(revised.body.ideas[0].studentStatus).toBe('Revision requested');
   });
+  it('rejects duplicate idea submission keys and creates one persistent submission', async () => {
+    const student = `Bearer ${await token('student@gw.test')}`;
+    const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', student).send({ title: 'Idempotent idea', data: { problem: 'Waste', proposedSolution: 'Sensors', lifecycleStage: 'Idea Submission', teamMembers: 'p-student', departments: 'Engineering' } });
+    const payload = { expectedVersion: 1, idempotencyKey: '0f9f0d6d-8b13-4d7c-a25b-0efc2d1f8f01' };
+    const first = await request(app).post(`/api/systems/innovation-incubation/cases/${idea.body.case.caseKey}/submit`).set('authorization', student).send(payload);
+    const duplicate = await request(app).post(`/api/systems/innovation-incubation/cases/${idea.body.case.caseKey}/submit`).set('authorization', student).send(payload);
+    expect(first.status).toBe(200); expect(duplicate.status).toBe(409); expect((await repo.listDomainCases('innovation-incubation', 'p-student')).filter(row => row.caseKey === idea.body.case.caseKey)).toHaveLength(1);
+  });
+  it('returns a revision to the student and increments review cycle on resubmission', async () => {
+    const student = `Bearer ${await token('student@gw.test')}`; const teacher = `Bearer ${await token('teacher@gw.test')}`; const dean = `Bearer ${await token('third@gw.test')}`;
+    const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', student).send({ title: 'Revision cycle idea', data: { problem: 'Waste', proposedSolution: 'Sensors', lifecycleStage: 'Idea Submission', teamMembers: 'p-student', departments: 'Engineering' } });
+    const submit = await request(app).post(`/api/systems/innovation-incubation/cases/${idea.body.case.caseKey}/submit`).set('authorization', student).send({ expectedVersion: 1, idempotencyKey: 'd2c9d65f-b3d3-4486-b7f5-4c0db10d58c8' });
+    await request(app).patch(`/api/technology/reviews/${idea.body.case.caseKey}/assignment`).set('authorization', dean).send({ assignedReviewerId: 'p-teacher' });
+    const revision = await request(app).patch(`/api/technology/reviews/${idea.body.case.caseKey}`).set('authorization', teacher).send({ decision: 'needs_revision', feasibilityAssessment: 'Needs more evidence.', comments: 'Add test evidence.', recommendation: 'revision', decisionReason: 'The test context is incomplete.', requiredMaterials: [], requiredLaboratories: [], technicalSupport: [] });
+    expect(submit.status).toBe(200); expect(revision.status).toBe(200);
+    const returned = await repo.getDomainCase('innovation-incubation', idea.body.case.caseKey); expect(returned?.state).toBe('revision_requested');
+    const edited = await request(app).patch(`/api/systems/innovation-incubation/cases/${idea.body.case.caseKey}`).set('authorization', student).send({ title: 'Revised idea', data: { problem: 'Waste', proposedSolution: 'Sensors v2', lifecycleStage: 'Idea Submission', teamMembers: 'p-student', departments: 'Engineering' }, expectedVersion: returned!.version });
+    const resubmitted = await request(app).post(`/api/systems/innovation-incubation/cases/${idea.body.case.caseKey}/submit`).set('authorization', student).send({ expectedVersion: edited.body.case.version, idempotencyKey: '89e0b1ec-d1fd-49e5-8abc-3e6a18ff0b7b' });
+    expect(edited.status).toBe(200); expect(resubmitted.status).toBe(200); expect(resubmitted.body.case.reviewCycle).toBe(1); expect(resubmitted.body.case.state).toBe('submitted');
+  });
+  it('audits an explicit technical rejection and denies student technical decisions', async () => {
+    const student = `Bearer ${await token('student@gw.test')}`; const teacher = `Bearer ${await token('teacher@gw.test')}`; const dean = `Bearer ${await token('third@gw.test')}`;
+    const idea = await request(app).post('/api/systems/innovation-incubation/cases').set('authorization', student).send({ title: 'Rejected idea', data: { problem: 'Waste', proposedSolution: 'Sensors', lifecycleStage: 'Idea Submission', teamMembers: 'p-student', departments: 'Engineering' } });
+    await request(app).post(`/api/systems/innovation-incubation/cases/${idea.body.case.caseKey}/submit`).set('authorization', student).send({ expectedVersion: 1, idempotencyKey: 'e3e1dc92-76bf-4254-aa00-d7fbf77f857e' });
+    await request(app).patch(`/api/technology/reviews/${idea.body.case.caseKey}/assignment`).set('authorization', dean).send({ assignedReviewerId: 'p-teacher' });
+    const denied = await request(app).patch(`/api/technology/reviews/${idea.body.case.caseKey}`).set('authorization', student).send({ decision: 'technically_rejected', feasibilityAssessment: 'No.', comments: 'No.', recommendation: 'rejection', decisionReason: 'Insufficient technical basis.', requiredMaterials: [], requiredLaboratories: [], technicalSupport: [] });
+    expect(denied.status).toBe(403);
+    const reviewed = await request(app).patch(`/api/technology/reviews/${idea.body.case.caseKey}`).set('authorization', teacher).send({ decision: 'technically_rejected', feasibilityAssessment: 'Not feasible.', comments: 'The proposed design cannot be supported by available controls.', recommendation: 'rejection', decisionReason: 'The design lacks a viable safety and test path.', requiredMaterials: [], requiredLaboratories: [], technicalSupport: [] });
+    expect(reviewed.status).toBe(200); expect((await repo.getDomainCase('innovation-incubation', idea.body.case.caseKey))?.state).toBe('technically_rejected'); expect(repo.audits.filter(audit => audit.action === 'technology-review-decided' && audit.entityId === reviewed.body.review.id)).toHaveLength(1);
+    const invalid = await request(app).patch(`/api/technology/reviews/${idea.body.case.caseKey}`).set('authorization', teacher).send({ decision: 'technically_rejected', feasibilityAssessment: 'Repeat.', comments: 'Repeat.', recommendation: 'rejection', decisionReason: 'Repeat decision.', requiredMaterials: [], requiredLaboratories: [], technicalSupport: [] });
+    expect(invalid.status).toBe(409);
+  });
   it('submits a department request linked to a project activity and places it in the Procurement queue', async () => {
     await repo.putRecord('project-accountability-project', 'phase-g-project', { projectKey: 'phase-g-project', title: 'Campus sensor pilot', ownerId: 'p-teacher', department: 'Engineering', activities: [{ key: 'sensor-install', title: 'Install sensors' }] }, 'p-teacher');
     const teacher = `Bearer ${await token('teacher@gw.test')}`;

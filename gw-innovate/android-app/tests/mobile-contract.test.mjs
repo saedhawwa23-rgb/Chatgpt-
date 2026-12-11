@@ -30,6 +30,12 @@ test('student Innovation & Incubation view uses the server-owned dashboard and s
   assert.match(app, /Incubation decisions and idea attachments are not available in this view/);
 });
 
+test('mobile idea submission sends a persisted idempotency key and supports revision-requested editing', () => {
+  assert.match(app, /idempotencyKey/);
+  assert.match(app, /revision_requested/);
+  assert.match(app, /reviewCycle/);
+});
+
 test('mobile client exposes domain-specific procurement lifecycle controls', () => {
   for (const label of ['/api/procurement/requisitions', 'expectedVersion', 'Advance to', '12-stage lifecycle', 'stage.status', 'budgetReference', 'purchaseOrderReference']) {
     assert.match(app, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
@@ -58,6 +64,8 @@ test('mobile Technology Review dashboard exposes assignment-scoped Phase D asses
   for (const label of ['/technology/reviews', 'feasibilityAssessment', 'decisionReason', 'requiredMaterials', 'requiredLaboratories', 'technicalSupport', 'Recommendation: approval, rejection, or revision']) {
     assert.ok(session8.includes(label), `expected Phase D review control: ${label}`);
   }
+  assert.match(session8, /technically_rejected/);
+  assert.match(session8, /Reject Technically/);
 });
 
 

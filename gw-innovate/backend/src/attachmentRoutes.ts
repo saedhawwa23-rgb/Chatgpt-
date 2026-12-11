@@ -31,7 +31,14 @@ export function registerAttachmentRoutes(app: Express, repo: Repository, can: (u
       if (!system) return { ok: false, status: 404, message: 'Institutional system not found' };
       if (!can(user, moduleRoleAllowlist[system.slug] ?? [])) return { ok: false, status: 403, message: 'Institutional permission denied' };
       const row = await repo.getDomainCase(system.slug, resource.resourceKey);
-      if (!row || !canReadCase(user, system.slug, row.ownerId)) return { ok: false, status: 404, message: 'Case not found' };
+      if (!row) return { ok: false, status: 404, message: 'Case not found' };
+      const teamMemberIds = system.slug === 'innovation-incubation' && typeof row.data.teamMembers === 'string'
+        ? row.data.teamMembers.split(/[\s,;]+/).map(value => value.trim()).filter(Boolean)
+        : [];
+      const review = system.slug === 'innovation-incubation' ? await repo.getTechnologyReview(row.caseKey) : null;
+      const ideaParticipant = row.ownerId === user.id || teamMemberIds.includes(user.id) || review?.assignedReviewerId === user.id;
+      const authorizedInnovationStaff = system.slug === 'innovation-incubation' && can(user, ['teacher', 'third_dean', 'second_leader', 'first_dean']);
+      if (!canReadCase(user, system.slug, row.ownerId) && !ideaParticipant && !authorizedInnovationStaff) return { ok: false, status: 404, message: 'Case not found' };
       return { ok: true, resource };
     }
     if (resource.resourceType === 'record') {
