@@ -72,7 +72,7 @@ test('mobile Technology Review dashboard exposes assignment-scoped Phase D asses
 test('mobile Mentorship workspace exposes discovery, request, inbox, assignment and escalation contracts', () => {
   for (const label of ['/api/mentorship/teachers', '/api/mentorship/requests', '/api/mentorship/assignments', 'Available teachers', 'Send mentorship request', 'Your mentorship requests', 'Teacher Mentorship Inbox', 'Status:', 'Active assignments', '[INSTITUTIONAL CONFIRMATION REQUIRED]']) assert.ok(app.includes(label), `expected mentorship control: ${label}`);
   assert.match(app, /row\.payload\.status === 'pending'/, 'teacher decisions must be limited to pending requests');
-  assert.ok(app.includes("String(status) === 'declined' ? 'Rejected'"), 'declined requests must be shown as Rejected');
+  assert.ok(app.includes("translate('Rejected')"), 'declined requests must be translated as Rejected');
 });
 
 
@@ -81,6 +81,14 @@ test('mobile UX hides unavailable systems and exposes instant EN / Amharic switc
   assert.match(app, /LanguageSwitcher/);
   assert.doesNotMatch(app, /Role access required/);
   assert.match(i18n, /EN \/ አማ/);
+});
+
+test('mobile exposes the language switcher on login and authenticated headers', () => {
+  assert.match(app, /<LanguageSwitcher \/>/);
+  assert.ok(app.includes("translate('Available teachers')"), 'mentorship labels must use translations');
+  assert.ok(app.includes("translate('Send mentorship request')"), 'mentorship actions must use translations');
+  assert.ok(i18n.includes("'Messages'"), 'chat translation key must be present');
+  assert.ok(i18n.includes("'Mentorship'"), 'mentorship translation key must be present');
 });
 
 test('mobile messaging uses Gifted Chat and has no obsolete polling copy', () => {

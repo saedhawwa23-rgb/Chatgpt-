@@ -13,3 +13,11 @@ test('Web mentorship exposes student request statuses and teacher decision contr
   assert.ok(app.includes("row.payload.status === 'pending'"), 'decision actions must be limited to pending requests');
   assert.ok(app.includes('Reject'), 'teacher inbox must expose rejection');
 });
+
+test('Web exposes the EN / አማ switcher on login and authenticated dashboard shells', () => {
+  assert.match(app, /<div className="login-language"><LanguageSwitcher \/><\/div>/);
+  assert.match(app, /<LanguageSwitcher \/>/);
+  assert.ok(app.includes("translate('Available teachers')"), 'mentorship labels must use translations');
+  assert.ok(app.includes("translate('Send mentorship request')"), 'mentorship actions must use translations');
+  assert.ok(app.includes('translate(system.name)'), 'system names must use translations');
+});
