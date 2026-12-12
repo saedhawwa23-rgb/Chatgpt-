@@ -180,10 +180,14 @@ async function main() {
     assert(studentDecisionNotice, 'student did not receive the Technology Review decision');
     assert.match(studentDecisionNotice.body, /calibration plan/i);
     assert.match(studentDecisionNotice.body, /field-readiness evidence is incomplete/i);
+    const revisionCurrent = await request(app).get(`/api/systems/innovation-incubation/cases/${ideaKey}`).set('authorization', auth('student'));
+    expectStatus(revisionCurrent, 200, 'current idea version before revision edit');
+    const revisionVersion = revisionCurrent.body.case.version as number;
     const reviseData = { ...idea.body.case.data, proposedSolution: 'A calibrated, rainproof low-cost sensor network' };
-    const revised = await request(app).patch(`/api/systems/innovation-incubation/cases/${ideaKey}`).set('authorization', auth('student')).send({ title: ideaTitle, data: reviseData, expectedVersion: 2 });
+    const revised = await request(app).patch(`/api/systems/innovation-incubation/cases/${ideaKey}`).set('authorization', auth('student')).send({ title: ideaTitle, data: reviseData, expectedVersion: revisionVersion });
     expectStatus(revised, 200, 'authorized revision edit');
     assert.equal(revised.body.case.state, 'draft');
+    assert.equal(revised.body.case.version, revisionVersion + 1, 'revision edit must increment the idea version');
     const resubmitted = await request(app).post(`/api/systems/innovation-incubation/cases/${ideaKey}/submit`).set('authorization', auth('student')).send({ expectedVersion: 3 });
     expectStatus(resubmitted, 200, 'idea resubmission');
     const staleResubmission = await request(app).post(`/api/systems/innovation-incubation/cases/${ideaKey}/submit`).set('authorization', auth('student')).send({ expectedVersion: 3 });
