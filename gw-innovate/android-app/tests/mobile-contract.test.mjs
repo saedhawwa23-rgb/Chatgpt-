@@ -23,6 +23,14 @@ test('mobile client exposes authenticated navigation and core case actions', () 
   }
 });
 
+test('mobile Messaging navigation is independent and root errors stay within their originating section', () => {
+  assert.match(app, /tab === 'messaging' \? <MessagingMobile/);
+  assert.match(app, /const currentErrorScope = system \? `system:\$\{system\.slug\}` : `tab:\$\{tab\}`/);
+  assert.match(app, /useEffect\(\(\) => \{\s*currentErrorScopeRef\.current = currentErrorScope;\s*\}, \[currentErrorScope\]\);/);
+  assert.match(app, /setErrorScope\(message \? currentErrorScopeRef\.current : ''\)/);
+  assert.match(app, /errorScope === currentErrorScope/);
+});
+
 test('student Innovation & Incubation view uses the server-owned dashboard and shows returned statuses', () => {
   assert.match(app, /system\?\.slug === 'innovation-incubation' && user\.roles\.includes\('student'\)/);
   assert.ok(app.includes("'/api/innovation/ideas/dashboard'"));

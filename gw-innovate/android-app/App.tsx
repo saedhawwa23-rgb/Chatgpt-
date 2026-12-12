@@ -77,7 +77,17 @@ function AppContent() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setErrorValue] = useState('');
+  const [errorScope, setErrorScope] = useState('');
+  const currentErrorScope = system ? `system:${system.slug}` : `tab:${tab}`;
+  const currentErrorScopeRef = useRef(currentErrorScope);
+  useEffect(() => {
+    currentErrorScopeRef.current = currentErrorScope;
+  }, [currentErrorScope]);
+  const setError = useCallback((message: string) => {
+    setErrorValue(message);
+    setErrorScope(message ? currentErrorScopeRef.current : '');
+  }, []);
 
   const activeCases = useMemo(() => Object.values(records).flat(), [records]);
   const projectCases = records['project-accountability'] ?? [];
@@ -112,7 +122,7 @@ function AppContent() {
       setError(messageOf(e));
       if (/token|account inactive/i.test(messageOf(e))) { await SecureStore.deleteItemAsync(TOKEN_KEY); setToken(null); setUser(null); }
     } finally { setRefreshing(false); }
-  }, [base, getCases, getNotices, getSystems, token]);
+  }, [base, getCases, getNotices, getSystems, setError, token]);
 
   useEffect(() => {
     let live = true;
@@ -130,7 +140,7 @@ function AppContent() {
       finally { if (live) setLoading(false); }
     })();
     return () => { live = false; };
-  }, [reload]);
+  }, [reload, setError]);
 
   useEffect(() => {
     if (!token || !base) return;
@@ -244,7 +254,7 @@ function AppContent() {
   const visible = systems.filter((entry) => entry.available);
   return <SafeAreaView style={s.root}><StatusBar style="light" />
     <View style={s.header}><View style={s.headerTop}><View style={s.brand}><View style={s.smallLogo}><Image source={BRANDING.logoSmall} style={s.smallLogoImage} resizeMode="contain" accessibilityLabel={`${BRANDING.institutionName} official logo`} /></View><View style={{ flex: 1 }}><Text style={s.brandLabel}>{BRANDING.productName}</Text><Text numberOfLines={1} style={s.headerTitle}>{heading}</Text></View></View><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><LanguageSwitcher /><Pressable onPress={() => void reload()} style={s.refresh}><Text style={s.refreshText}>↻</Text></Pressable></View></View><Text style={s.headerUser}>{user.name} · {user.roles.map(niceRole).join(' / ')}</Text></View>
-    {!!error && <Pressable onPress={() => setError('')} style={s.errorBar}><Text style={s.errorBarText}>{error}   ×</Text></Pressable>}
+    {!!error && errorScope === currentErrorScope && <Pressable onPress={() => setError('')} style={s.errorBar}><Text style={s.errorBarText}>{error}   ×</Text></Pressable>}
     {item && system ? <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void reload()} />}>
       <Pressable onPress={() => { setItem(null); setError(''); }}><Text style={s.back}>‹  Back to {system.name}</Text></Pressable>
       <View style={s.caseHero}><Pill label={item.state.toUpperCase()} tone={item.state === 'draft' ? 'amber' : 'teal'} /><Text style={s.caseTitle}>{item.title}</Text><Text style={s.mutedLight}>Updated {dateLabel(item.updatedAt)} · Version {item.version}</Text></View>
