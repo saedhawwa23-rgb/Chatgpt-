@@ -41,6 +41,14 @@ test('Android and web draft forms queue attachments and upload only after saving
   assert.ok(webPanel.includes('Idempotency-Key'), 'web retries retain idempotency protection');
 });
 
+test('creation-screen attachment panels do not fetch an empty resource key', () => {
+  assert.ok(mobilePanel.includes('if (!parentPath) return;'), 'mobile attachment loading must stop before an empty-key request');
+  assert.ok(mobilePanel.includes('{effectiveResourceKey && <><View style={styles.listHead}'), 'mobile saved attachments must wait for a case key');
+  assert.ok(mobilePanel.includes('const uploadPath = pathFor(resourceType, resourceKey, resourceQualifier)'), 'mobile queued uploads must use the newly created case path');
+  assert.ok(webPanel.includes('if (!parentPath) return;'), 'web attachment loading must stop before an empty-key request');
+  assert.ok(webPanel.includes('{resourceKey && <><div className="attachment-list-heading"'), 'web saved attachments must wait for a case key');
+});
+
 test('all available systems can open the generic intake form without replacing their specialty workspaces', () => {
   assert.ok(mobileApp.includes('system?.fields.map'), 'mobile intake uses server-provided fields for each system');
   assert.ok(mobileApp.includes('{system && !item && system.available'), 'mobile intake action is available above specialty routes');
