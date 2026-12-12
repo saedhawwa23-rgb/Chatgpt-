@@ -186,7 +186,7 @@ async function main() {
     const reviseData = { ...idea.body.case.data, proposedSolution: 'A calibrated, rainproof low-cost sensor network' };
     const revised = await request(app).patch(`/api/systems/innovation-incubation/cases/${ideaKey}`).set('authorization', auth('student')).send({ title: ideaTitle, data: reviseData, expectedVersion: revisionVersion });
     expectStatus(revised, 200, 'authorized revision edit');
-    assert.equal(revised.body.case.state, 'draft');
+    assert.equal(revised.body.case.state, 'revision_requested', 'revision edit must remain revision_requested until resubmission');
     assert.equal(revised.body.case.version, revisionVersion + 1, 'revision edit must increment the idea version');
     const resubmissionVersion = revised.body.case.version as number;
     const resubmitted = await request(app).post(`/api/systems/innovation-incubation/cases/${ideaKey}/submit`).set('authorization', auth('student')).send({ expectedVersion: resubmissionVersion });
