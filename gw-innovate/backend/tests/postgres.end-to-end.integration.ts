@@ -188,8 +188,10 @@ async function main() {
     expectStatus(revised, 200, 'authorized revision edit');
     assert.equal(revised.body.case.state, 'draft');
     assert.equal(revised.body.case.version, revisionVersion + 1, 'revision edit must increment the idea version');
-    const resubmitted = await request(app).post(`/api/systems/innovation-incubation/cases/${ideaKey}/submit`).set('authorization', auth('student')).send({ expectedVersion: 3 });
+    const resubmissionVersion = revised.body.case.version as number;
+    const resubmitted = await request(app).post(`/api/systems/innovation-incubation/cases/${ideaKey}/submit`).set('authorization', auth('student')).send({ expectedVersion: resubmissionVersion });
     expectStatus(resubmitted, 200, 'idea resubmission');
+    assert.equal(resubmitted.body.case.version, resubmissionVersion + 1, 'resubmission must increment the idea version');
     const staleResubmission = await request(app).post(`/api/systems/innovation-incubation/cases/${ideaKey}/submit`).set('authorization', auth('student')).send({ expectedVersion: 3 });
     expectStatus(staleResubmission, 409, 'stale resubmission idempotency protection');
     const teacherNotice = await request(app).get('/api/notifications').set('authorization', auth('teacher'));
