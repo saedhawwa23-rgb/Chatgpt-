@@ -88,3 +88,9 @@ test('mobile messaging uses Gifted Chat and has no obsolete polling copy', () =>
   assert.match(messaging, /GiftedChat/);
   assert.doesNotMatch(messaging, /Polling every five seconds/);
 });
+
+test('mobile messaging subscribes to the configured gw_messages Supabase Realtime channel', () => {
+  for (const label of ['createClient', 'EXPO_PUBLIC_SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_ANON_KEY', "table: 'gw_messages'", "event: 'INSERT'", 'setMessages']) {
+    assert.ok(messaging.includes(label), `expected Android realtime detail: ${label}`);
+  }
+});

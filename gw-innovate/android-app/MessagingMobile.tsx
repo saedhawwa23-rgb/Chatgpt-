@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { createClient } from '@supabase/supabase-js';
 import { GiftedChat, IMessage } from 'react-native-gifted-chat';
 import { AttachmentPanel } from './AttachmentPanel';
 import { t as translate, useI18n } from './i18n';
@@ -7,12 +8,24 @@ import { t as translate, useI18n } from './i18n';
 type Conv = { recordKey: string; payload: { title: string; type: string; projectKey?: string } };
 type Msg = { recordKey: string; readBy: string[]; payload: { text: string; senderId: string; sentAt: string } };
 const color = { blue: '#246BFD', ink: '#1F2B3A', muted: '#65758B', border: '#DDE5EF', white: '#FFFFFF', bg: '#F3F6FA', red: '#B83C44' };
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
 export default function MessagingMobile({ base, token, userId }: { base: string; token: string; userId: string }) {
   const { language } = useI18n(); void language;
   const [items, setItems] = useState<Conv[]>([]), [active, setActive] = useState<Conv | null>(null), [messages, setMessages] = useState<Msg[]>([]), [search, setSearch] = useState(''), [type, setType] = useState('direct'), [participant, setParticipant] = useState(''), [groupParticipants, setGroupParticipants] = useState(''), [projectKey, setProjectKey] = useState(''), [ideaKey, setIdeaKey] = useState(''), [mentorshipKey, setMentorshipKey] = useState(''), [error, setError] = useState(''), [attachmentIds, setAttachmentIds] = useState<string[]>([]);
   const request = useCallback(async <T,>(path: string, options: RequestInit = {}): Promise<T> => { const response = await fetch(`${base.replace(/\/+$/, '')}/api${path}`, { ...options, headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${token}`, ...options.headers } }); const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`); return body as T; }, [base, token]);
   const load = useCallback(async () => { try { const result = await request<{ conversations: Conv[] }>('/messaging/conversations'); setItems(result.conversations); if (active) { const suffix = search ? `?q=${encodeURIComponent(search)}` : ''; const resultMessages = await request<{ messages: Msg[] }>(`/messaging/conversations/${encodeURIComponent(active.recordKey)}/messages${suffix}`); setMessages(resultMessages.messages); await request(`/messaging/conversations/${encodeURIComponent(active.recordKey)}/read`, { method: 'POST', body: '{}' }); } } catch (caught) { setError(caught instanceof Error ? caught.message : translate('Could not load conversations')); } }, [active, request, search]);
   useEffect(() => { const timer = setTimeout(() => void load(), 0); return () => clearTimeout(timer); }, [load]);
+  useEffect(() => {
+    if (!active || !supabase) return;
+    const channel = supabase.channel(`gw-messages:${active.recordKey}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'gw_messages', filter: `conversation_key=eq.${active.recordKey}` }, event => {
+      const row = event.new as { message_key: string; sender_id: string; text: string; attachment_ids?: string[]; sent_at: string };
+      const incoming: Msg = { recordKey: row.message_key, readBy: [], payload: { text: row.text, senderId: row.sender_id, sentAt: row.sent_at } };
+      setMessages(current => current.some(message => message.recordKey === incoming.recordKey) ? current : [...current, incoming].sort((a, b) => a.payload.sentAt.localeCompare(b.payload.sentAt)));
+    }).subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [active]);
   const giftedMessages = useMemo<IMessage[]>(() => messages.map(message => ({ _id: message.recordKey, text: message.payload.text, createdAt: new Date(message.payload.sentAt), user: { _id: message.payload.senderId, name: message.payload.senderId === userId ? translate('You') : message.payload.senderId } })), [messages, userId]);
   const create = async () => { try { const extraIds = groupParticipants.split(',').map(value => value.trim()).filter(Boolean); const body = { type, ...(participant ? { participantIds: [participant] } : {}), ...(type === 'project' && extraIds.length ? { participantIds: extraIds } : {}), ...(projectKey ? { projectKey } : {}), ...(ideaKey ? { ideaKey } : {}), ...(mentorshipKey ? { mentorshipKey } : {}) }; const result = await request<{ conversation: Conv }>('/messaging/conversations', { method: 'POST', body: JSON.stringify(body) }); setActive(result.conversation); setParticipant(''); setProjectKey(''); setGroupParticipants(''); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : translate('Could not create conversation')); } };
   const send = async (messageList: IMessage[] = []) => { const message = messageList[0]; if (!active || !message?.text?.trim()) return; try { await request(`/messaging/conversations/${encodeURIComponent(active.recordKey)}/messages`, { method: 'POST', body: JSON.stringify({ text: message.text.trim(), attachmentIds }) }); setAttachmentIds([]); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : translate('Could not send message')); } };
