@@ -16,7 +16,14 @@ const hidden = (res: Response) => res.status(404).json({ error: 'Conversation no
 
 export function registerMessagingRoutes(app: Express, repo: Repository) {
   const parser = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1, fields: 0, parts: 1 } }).single('file');
-  const getConversation = async (key: string, userId: string) => { const c = await repo.getRecord(conversationModule, key); return c && isMember(c, userId) ? c : null; };
+  const getConversation = async (key: string, userId: string) => {
+    const conversation = await repo.getRecord(conversationModule, key);
+    if (!conversation || !isMember(conversation, userId)) {
+      await repo.audit(userId, 'conversation-access-denied', conversationModule, key);
+      return null;
+    }
+    return conversation;
+  };
   app.get('/api/messaging/conversations', async (req, res) => {
     const rows = await repo.listRecords(conversationModule);
     return res.json({ conversations: rows.filter(row => isMember(row, req.user!.id)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)), realtime: realtimeConfigured ? 'supabase' : 'polling', realtimeConfigured });

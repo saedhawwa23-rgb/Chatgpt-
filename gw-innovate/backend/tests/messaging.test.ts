@@ -13,10 +13,21 @@ const people: Person[] = [
 async function auth(email:string){return `Bearer ${(await request(app).post('/auth/login').send({email,password:'password-123'})).body.accessToken}`;}
 beforeEach(async()=>{repo=new TestRepository();for(const p of people)repo.people.set(p.id,{...p,passwordHash:await hashPassword('password-123')});app=createApp(repo);});
 describe('persistent messaging',()=>{
- it('denies a nonparticipant and persists text messages for participants',async()=>{
+ it('lets a student open messaging without Project Accountability access and lists only participating conversations',async()=>{
+  const student=await auth('m-student@gw.test'),outsider=await auth('m-outsider@gw.test');
+  const studentConversation=await request(app).post('/api/messaging/conversations').set('authorization',student).send({type:'direct',participantIds:['m-teacher']});
+  const outsiderConversation=await request(app).post('/api/messaging/conversations').set('authorization',outsider).send({type:'direct',participantIds:['m-teacher']});
+  expect(studentConversation.status).toBe(201);expect(outsiderConversation.status).toBe(201);
+  const systems=await request(app).get('/api/systems').set('authorization',student);
+  expect(systems.body.systems.map((system:{slug:string})=>system.slug)).not.toContain('project-accountability');
+  const listed=await request(app).get('/api/messaging/conversations').set('authorization',student);
+  expect(listed.status).toBe(200);expect(listed.body.conversations.map((conversation:{recordKey:string})=>conversation.recordKey)).toEqual([studentConversation.body.conversation.recordKey]);
+ });
+ it('denies and audits a student nonparticipant, then persists text messages for participants',async()=>{
   const student=await auth('m-student@gw.test'), teacher=await auth('m-teacher@gw.test'), outsider=await auth('m-outsider@gw.test');
   const made=await request(app).post('/api/messaging/conversations').set('authorization',student).send({type:'direct',participantIds:['m-teacher']});expect(made.status).toBe(201);const key=made.body.conversation.recordKey;
   expect((await request(app).get(`/api/messaging/conversations/${key}/messages`).set('authorization',outsider)).status).toBe(404);
+  expect(repo.audits.some(audit=>audit.actorId==='m-outsider'&&audit.action==='conversation-access-denied'&&audit.entityId===key)).toBe(true);
   const sent=await request(app).post(`/api/messaging/conversations/${key}/messages`).set('authorization',student).send({text:'Persisted chat message'});expect(sent.status).toBe(201);expect(sent.body.deliveryStatus).toBe('sent');
   const history=await request(app).get(`/api/messaging/conversations/${key}/messages?q=persisted`).set('authorization',teacher);expect(history.status).toBe(200);expect(history.body.messages).toHaveLength(1);expect(history.body.messages[0].payload.text).toBe('Persisted chat message');
   expect((await request(app).post(`/api/messaging/conversations/${key}/read`).set('authorization',teacher).send({})).status).toBe(200);const receipt=await request(app).get(`/api/messaging/conversations/${key}/messages`).set('authorization',student);expect(receipt.body.messages[0].readBy).toContain('m-teacher');
