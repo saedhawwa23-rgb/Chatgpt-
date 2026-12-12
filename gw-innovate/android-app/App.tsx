@@ -12,7 +12,7 @@ import MessagingMobile from './MessagingMobile';
 type User = { id: string; email: string; name: string; roles: string[]; approvalLevel: number; department?: string };
 type DomainField = { key: string; label: string; kind: 'text' | 'textarea' | 'number' | 'date' | 'choice'; required: boolean; options?: string[] };
 type System = { id: string; name: string; slug: string; fields: DomainField[]; available: boolean; workflowStatus: string; status: string };
-type Case = { id: string; systemSlug: string; caseKey: string; title: string; state: 'draft' | 'submitted'; data: Record<string, unknown>; version: number; ownerId: string; createdAt: string; updatedAt: string };
+type Case = { id: string; systemSlug: string; caseKey: string; title: string; state: 'draft' | 'submitted' | 'under_review' | 'revision_requested' | 'technically_approved' | 'technically_rejected'; data: Record<string, unknown>; version: number; reviewCycle?: number; ownerId: string; createdAt: string; updatedAt: string };
 type Event = { id: string; version: number; eventType: string; actorId: string; fromState?: string; toState?: string; createdAt: string };
 type Link = { id: string; targetSystemSlug: string; targetCaseKey: string; targetTitle: string; relationship: string; createdAt: string };
 type Notice = { id: string; kind: string; title: string; body: string; entityType?: string; entityId?: string; readAt?: string; createdAt: string };
@@ -217,7 +217,8 @@ function AppContent() {
       { text: 'Submit', onPress: () => { void (async () => {
         setBusy(true); setError('');
         try {
-          const result = await api<{ case: Case }>(base, `/api/systems/${encodeURIComponent(system.slug)}/cases/${encodeURIComponent(item.caseKey)}/submit`, token, { method: 'POST', body: JSON.stringify({ expectedVersion: item.version }) });
+          const idempotencyKey = `${item.caseKey.slice(0, 24)}${item.version.toString(16).padStart(12, '0')}`;
+          const result = await api<{ case: Case }>(base, `/api/systems/${encodeURIComponent(system.slug)}/cases/${encodeURIComponent(item.caseKey)}/submit`, token, { method: 'POST', body: JSON.stringify({ expectedVersion: item.version, idempotencyKey }) });
           await getCases(system, token, base); await openCase(system, result.case);
         } catch (e) { setError(messageOf(e)); } finally { setBusy(false); }
       })(); } },
@@ -249,7 +250,7 @@ function AppContent() {
       <View style={s.caseHero}><Pill label={item.state.toUpperCase()} tone={item.state === 'draft' ? 'amber' : 'teal'} /><Text style={s.caseTitle}>{item.title}</Text><Text style={s.mutedLight}>Updated {dateLabel(item.updatedAt)} · Version {item.version}</Text></View>
       <Card title="Intake details">{system.fields.map((field) => <View key={field.key} style={s.dataRow}><Text style={s.dataLabel}>{field.label}</Text><Text style={s.dataValue}>{String(item.data[field.key] ?? '—')}</Text></View>)}</Card>
       {system.slug !== 'innovation-incubation' && <AttachmentPanel base={base} token={token} resourceType="case" resourceKey={item.caseKey} resourceQualifier={system.slug} title="Case files and evidence" />}
-      {item.state === 'draft' && <View style={s.row}><Btn compact label="Edit draft" kind="soft" onPress={() => openEditor(item)} /><Btn compact label="Submit" disabled={busy} onPress={submit} /></View>}
+      {['draft', 'revision_requested'].includes(item.state) && <View style={s.row}><Btn compact label={item.state === 'revision_requested' ? 'Edit revision' : 'Edit draft'} kind="soft" onPress={() => openEditor(item)} /><Btn compact label="Submit" disabled={busy} onPress={submit} /></View>}
       {item.state === 'draft' && <Btn label="Link another case" kind="soft" onPress={() => setLinkOpen(true)} />}
       <Card title="Connected cases">{links.length ? links.map((link) => <View key={link.id} style={s.linkLine}><Text style={s.cardTitle}>{link.targetTitle}</Text><Text style={s.muted}>{link.targetSystemSlug} · {link.relationship}</Text><Text selectable style={s.mono}>{link.targetCaseKey}</Text></View>) : <Text style={s.muted}>No case links yet.</Text>}</Card>
       <Card title="Append-only history">{events.map((event) => <View key={event.id} style={s.eventLine}><View style={s.dot} /><View><Text style={s.eventName}>{event.eventType.replaceAll('-', ' ')}</Text><Text style={s.muted}>Version {event.version} · {dateLabel(event.createdAt)}</Text></View></View>)}</Card><Text selectable style={s.mono}>Case key: {item.caseKey}</Text>
@@ -272,7 +273,7 @@ function AppContent() {
 
 export default function App() { return <I18nProvider><AppContent /></I18nProvider>; }
 
-type StudentIdea = Case & { studentStatus: string; nextStep?: string };
+type StudentIdea = Case & { studentStatus: string; reviewerId?: string; decisionDate?: string; comments?: string; nextStep?: string };
 
 function InnovationIdeasDashboard({ base, token, onBack, onCreate }: { base: string; token: string; onBack: () => void; onCreate: () => void }) {
   const [ideas, setIdeas] = useState<StudentIdea[]>([]);
@@ -292,7 +293,7 @@ function InnovationIdeasDashboard({ base, token, onBack, onCreate }: { base: str
     <Btn label="＋ Register an idea" onPress={onCreate} />
     {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {!loading && !error && !ideas.length && <Empty title="No ideas yet" body="Register an idea draft to begin tracking your submission." />}
-    {ideas.map((idea) => <Card key={idea.id} title={idea.title}><View style={s.sectionRow}><Text style={s.dataLabel}>Tracking status</Text><Pill label={idea.studentStatus} tone={idea.studentStatus === 'Draft' ? 'amber' : 'teal'} /></View><Text style={s.muted}>Updated {dateLabel(idea.updatedAt)}</Text>{idea.nextStep && <View style={s.notice}><Text style={s.noticeTitle}>Next step</Text><Text style={s.muted}>{idea.nextStep}</Text></View>}<Text selectable style={s.mono}>Idea key: {idea.caseKey}</Text></Card>)}
+    {ideas.map((idea) => <Card key={idea.id} title={idea.title}><View style={s.sectionRow}><Text style={s.dataLabel}>Tracking status</Text><Pill label={idea.studentStatus} tone={idea.studentStatus === 'Draft' ? 'amber' : 'teal'} /></View><Text style={s.muted}>Updated {dateLabel(idea.updatedAt)}{idea.reviewCycle !== undefined ? ` · Review cycle ${idea.reviewCycle}` : ''}</Text>{idea.reviewerId && <Text style={s.muted}>Reviewer: {idea.reviewerId}{idea.decisionDate ? ` · Decision ${dateLabel(idea.decisionDate)}` : ''}</Text>}{idea.comments && <Text style={s.body}>Comments: {idea.comments}</Text>}{idea.nextStep && <View style={s.notice}><Text style={s.noticeTitle}>Next step</Text><Text style={s.muted}>{idea.nextStep}</Text></View>}<Text selectable style={s.mono}>Idea key: {idea.caseKey}</Text></Card>)}
     <Text style={s.muted}>Incubation decisions and idea attachments are not available in this view.</Text>
   </ScrollView>;
 }
