@@ -10,6 +10,7 @@ const createSchema = z.object({ type: z.enum(['direct','project','department','m
 const messageSchema = z.object({ text: z.string().trim().max(10000).default(''), attachmentIds: z.array(z.string().uuid()).max(8).default([]) }).strict().refine(v => v.text.length > 0 || v.attachmentIds.length > 0);
 const conversationModule = 'communication-conversation';
 const messageModule = 'communication-message';
+const realtimeConfigured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY);
 const isMember = (row: { payload: Record<string, unknown> }, id: string) => Array.isArray(row.payload.participantIds) && row.payload.participantIds.includes(id);
 const hidden = (res: Response) => res.status(404).json({ error: 'Conversation not found' });
 
@@ -18,7 +19,7 @@ export function registerMessagingRoutes(app: Express, repo: Repository) {
   const getConversation = async (key: string, userId: string) => { const c = await repo.getRecord(conversationModule, key); return c && isMember(c, userId) ? c : null; };
   app.get('/api/messaging/conversations', async (req, res) => {
     const rows = await repo.listRecords(conversationModule);
-    return res.json({ conversations: rows.filter(row => isMember(row, req.user!.id)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)), realtime: 'polling', realtimeConfigured: false });
+    return res.json({ conversations: rows.filter(row => isMember(row, req.user!.id)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)), realtime: realtimeConfigured ? 'supabase' : 'polling', realtimeConfigured });
   });
   app.post('/api/messaging/conversations', async (req, res) => {
     try {
@@ -55,7 +56,7 @@ export function registerMessagingRoutes(app: Express, repo: Repository) {
     const conversation = await getConversation(String(req.params.key), req.user!.id); if (!conversation) return hidden(res);
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase().slice(0,160) : '';
     const rows = (await repo.listRecords(messageModule)).filter(row => row.payload.conversationKey === conversation.recordKey && (!q || String(row.payload.text ?? '').toLowerCase().includes(q))).sort((a,b) => a.createdAt.localeCompare(b.createdAt)).slice(-500);
-    return res.json({ messages: rows.map(row => ({ ...row, deliveryStatus: 'delivered', readBy: Object.keys((conversation.payload.readAt as Record<string,string>) ?? {}).filter(id => id !== row.payload.senderId) })), realtime: 'polling', realtimeConfigured: false });
+    return res.json({ messages: rows.map(row => ({ ...row, deliveryStatus: 'delivered', readBy: Object.keys((conversation.payload.readAt as Record<string,string>) ?? {}).filter(id => id !== row.payload.senderId) })), realtime: realtimeConfigured ? 'supabase' : 'polling', realtimeConfigured });
   });
   app.post('/api/messaging/conversations/:key/messages', async (req, res) => {
     try {

@@ -1,14 +1,27 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import { t, useI18n } from './i18n';
 
 type Conv = { recordKey: string; payload: { title: string; type: string; projectKey?: string } };
 type Msg = { recordKey: string; readBy: string[]; payload: { text: string; senderId: string; sentAt: string; attachmentIds: string[] } };
 async function call<T>(path: string, token: string, init: RequestInit = {}): Promise<T> { const r = await fetch(`${((import.meta as any).env?.VITE_GW_API_BASE ?? '').replace(/\/$/, '')}/api${path}`, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...init.headers } }); const data = await r.json().catch(() => ({})); if (!r.ok) throw new Error(data.error ?? `Request failed (${r.status})`); return data; }
+const supabaseUrl = (import.meta as any).env?.VITE_SUPABASE_URL as string | undefined;
+const supabaseAnonKey = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY as string | undefined;
+const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
 export function MessagingWorkspace({ token, userId }: { token: string; userId: string }) {
  const { language } = useI18n(); void language;
  const [rows,setRows]=useState<Conv[]>([]),[selected,setSelected]=useState<Conv|null>(null),[messages,setMessages]=useState<Msg[]>([]),[text,setText]=useState(''),[search,setSearch]=useState(''),[type,setType]=useState('direct'),[participant,setParticipant]=useState(''),[groupParticipants,setGroupParticipants]=useState(''),[projectKey,setProjectKey]=useState(''),[ideaKey,setIdeaKey]=useState(''),[mentorshipKey,setMentorshipKey]=useState(''),[file,setFile]=useState<File|null>(null),[error,setError]=useState('');
  const load=useCallback(async()=>{try{const r=await call<{conversations:Conv[]}>('/messaging/conversations',token);setRows(r.conversations);if(selected){const m=await call<{messages:Msg[]}>('/messaging/conversations/'+encodeURIComponent(selected.recordKey)+'/messages'+(search?'?q='+encodeURIComponent(search):''),token);setMessages(m.messages);await call('/messaging/conversations/'+encodeURIComponent(selected.recordKey)+'/read',token,{method:'POST',body:'{}'});}}catch(e){setError(e instanceof Error?e.message:t('Could not load conversations'));}},[token,selected,search]);
  useEffect(()=>{void load();},[load]);
+ useEffect(()=>{
+   if (!selected || !supabase) return;
+   const channel = supabase.channel(`gw-messages:${selected.recordKey}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'gw_messages', filter: `conversation_key=eq.${selected.recordKey}` }, (event) => {
+     const row = event.new as { message_key: string; conversation_key: string; sender_id: string; text: string; attachment_ids?: string[]; sent_at: string };
+     const incoming: Msg = { recordKey: row.message_key, readBy: [], payload: { text: row.text, senderId: row.sender_id, sentAt: row.sent_at, attachmentIds: Array.isArray(row.attachment_ids) ? row.attachment_ids : [] } };
+     setMessages(current => current.some(message => message.recordKey === incoming.recordKey) ? current : [...current, incoming].sort((a, b) => a.payload.sentAt.localeCompare(b.payload.sentAt)));
+   }).subscribe();
+   return () => { void supabase.removeChannel(channel); };
+ }, [selected]);
  async function create(e:React.FormEvent){e.preventDefault();setError('');try{const extraIds=groupParticipants.split(',').map(value=>value.trim()).filter(Boolean);const body={type,...(participant?{participantIds:[participant]}:{}),...(type==='project'&&extraIds.length?{participantIds:extraIds}:{}),...(projectKey?{projectKey}:{}),...(ideaKey?{ideaKey}:{}),...(mentorshipKey?{mentorshipKey}:{})};const r=await call<{conversation:Conv}>('/messaging/conversations',token,{method:'POST',body:JSON.stringify(body)});setSelected(r.conversation);setParticipant('');setProjectKey('');setGroupParticipants('');await load();}catch(e){setError(e instanceof Error?e.message:t('Could not create conversation'));}}
  async function send(e:React.FormEvent){e.preventDefault();if(!selected||(!text.trim()&&!file))return;setError('');try{let ids:string[]=[];if(file){const data=new FormData();data.append('file',file);const r=await call<{attachment:{id:string}}>('/messaging/conversations/'+encodeURIComponent(selected.recordKey)+'/attachments',token,{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:data});ids=[r.attachment.id];setFile(null);}await call('/messaging/conversations/'+encodeURIComponent(selected.recordKey)+'/messages',token,{method:'POST',body:JSON.stringify({text,attachmentIds:ids})});setText('');await load();}catch(e){setError(e instanceof Error?e.message:t('Message could not be sent'));}}
  async function openAttachment(id:string){try{const origin=((import.meta as any).env?.VITE_GW_API_BASE??'').replace(/\/$/,'');const response=await fetch(`${origin}/api/attachments/${encodeURIComponent(id)}/download`,{headers:{Authorization:`Bearer ${token}`}});if(!response.ok)throw new Error(t('Attachment download was denied'));const url=URL.createObjectURL(await response.blob());window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){setError(e instanceof Error?e.message:t('Could not open attachment'));}}
