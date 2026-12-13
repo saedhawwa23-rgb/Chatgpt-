@@ -29,6 +29,7 @@ describe('persistent messaging',()=>{
   expect((await request(app).get(`/api/messaging/conversations/${key}/messages`).set('authorization',outsider)).status).toBe(404);
   expect(repo.audits.some(audit=>audit.actorId==='m-outsider'&&audit.action==='conversation-access-denied'&&audit.entityId===key)).toBe(true);
   const sent=await request(app).post(`/api/messaging/conversations/${key}/messages`).set('authorization',student).send({text:'Persisted chat message'});expect(sent.status).toBe(201);expect(sent.body.deliveryStatus).toBe('sent');
+  const studentHistory=await request(app).get(`/api/messaging/conversations/${key}/messages`).set('authorization',student);expect(studentHistory.status).toBe(200);expect(studentHistory.body.messages.map((message:{payload:{text:string}})=>message.payload.text)).toContain('Persisted chat message');
   const history=await request(app).get(`/api/messaging/conversations/${key}/messages?q=persisted`).set('authorization',teacher);expect(history.status).toBe(200);expect(history.body.messages).toHaveLength(1);expect(history.body.messages[0].payload.text).toBe('Persisted chat message');
   expect((await request(app).post(`/api/messaging/conversations/${key}/read`).set('authorization',teacher).send({})).status).toBe(200);const receipt=await request(app).get(`/api/messaging/conversations/${key}/messages`).set('authorization',student);expect(receipt.body.messages[0].readBy).toContain('m-teacher');
  });

@@ -30,6 +30,7 @@ jobs:
     uses: ./.github/workflows/reusable-checks.yml
 
   build-apk:
+    needs: checks
     name: Prebuild and compile release APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
