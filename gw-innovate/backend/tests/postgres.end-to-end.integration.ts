@@ -110,8 +110,28 @@ async function verifyProcessRestartPersistence() {
   await stopServer();
 }
 
+async function assertRoleCannotSelectGwMessages(role: 'anon' | 'authenticated') {
+  const client = await pool.connect();
+  try {
+    await client.query(`SET ROLE ${role}`);
+    let selectError: unknown;
+    try {
+      await client.query('SELECT message_key FROM public.gw_messages LIMIT 1');
+    } catch (error) {
+      selectError = error;
+    }
+    await client.query('RESET ROLE');
+    assert.equal((selectError as { code?: string } | undefined)?.code, '42501', `${role} must not SELECT public.gw_messages`);
+    console.log(`Verified ${role} cannot SELECT public.gw_messages`);
+  } finally {
+    client.release();
+  }
+}
+
 async function main() {
   try {
+    await assertRoleCannotSelectGwMessages('anon');
+    await assertRoleCannotSelectGwMessages('authenticated');
     const student = await createActor('student', 'Engineering');
     const teacher = await createActor('teacher', 'Engineering', 'teacher');
     const otherTeacher = await createActor('teacher', undefined, 'teacher-other');
@@ -222,6 +242,9 @@ async function main() {
     expectStatus(studentMessage, 201, 'student project message');
     const teacherMessage = await request(app).post(`/api/messaging/conversations/${conversationKey}/messages`).set('authorization', auth('teacher')).send({ text: 'I will review the calibration logs.' });
     expectStatus(teacherMessage, 201, 'teacher project message');
+    const studentMessageHistory = await request(app).get(`/api/messaging/conversations/${conversationKey}/messages`).set('authorization', auth('student'));
+    expectStatus(studentMessageHistory, 200, 'participant reads persisted project messages after table hardening');
+    assert(studentMessageHistory.body.messages.some((message: { recordKey: string }) => message.recordKey === studentMessage.body.message.recordKey), 'student could not read their own persisted message');
     const hiddenConversation = await request(app).get(`/api/messaging/conversations/${conversationKey}/messages`).set('authorization', auth('student-other'));
     expectStatus(hiddenConversation, 404, 'nonparticipant group messaging concealment');
 
