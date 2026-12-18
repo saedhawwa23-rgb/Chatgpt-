@@ -21,7 +21,7 @@ describe('persistent messaging',()=>{
   const systems=await request(app).get('/api/systems').set('authorization',student);
   expect(systems.body.systems.map((system:{slug:string})=>system.slug)).not.toContain('project-accountability');
   const listed=await request(app).get('/api/messaging/conversations').set('authorization',student);
-  expect(listed.status).toBe(200);expect(listed.body.conversations.map((conversation:{recordKey:string})=>conversation.recordKey)).toEqual([studentConversation.body.conversation.recordKey]);
+  expect(listed.status).toBe(200);expect(listed.body.conversations).toEqual([]);expect(listed.body.directMessagingRule).toContain('[INSTITUTIONAL CONFIRMATION REQUIRED]');
  });
  it('denies and audits a student nonparticipant, then persists text messages for participants',async()=>{
   const student=await auth('m-student@gw.test'), teacher=await auth('m-teacher@gw.test'), outsider=await auth('m-outsider@gw.test');
@@ -31,6 +31,17 @@ describe('persistent messaging',()=>{
   const sent=await request(app).post(`/api/messaging/conversations/${key}/messages`).set('authorization',student).send({text:'Persisted chat message'});expect(sent.status).toBe(201);expect(sent.body.deliveryStatus).toBe('sent');
   const history=await request(app).get(`/api/messaging/conversations/${key}/messages?q=persisted`).set('authorization',teacher);expect(history.status).toBe(200);expect(history.body.messages).toHaveLength(1);expect(history.body.messages[0].payload.text).toBe('Persisted chat message');
   expect((await request(app).post(`/api/messaging/conversations/${key}/read`).set('authorization',teacher).send({})).status).toBe(200);const receipt=await request(app).get(`/api/messaging/conversations/${key}/messages`).set('authorization',student);expect(receipt.body.messages[0].readBy).toContain('m-teacher');
+ });
+ it('persists an idempotent message once and enforces participant-only access',async()=>{
+  const student=await auth('m-student@gw.test'),teacher=await auth('m-teacher@gw.test');
+  const made=await request(app).post('/api/messaging/conversations').set('authorization',student).send({type:'direct',participantIds:['m-teacher']});const key=made.body.conversation.recordKey;
+  const idem='a1234567-1234-4234-8234-123456789abc';
+  const first=await request(app).post(`/api/messaging/conversations/${key}/messages`).set('authorization',student).set('Idempotency-Key',idem).send({text:'one durable row'});
+  const replay=await request(app).post(`/api/messaging/conversations/${key}/messages`).set('authorization',student).set('Idempotency-Key',idem).send({text:'one durable row'});
+  expect(first.status).toBe(201);expect(replay.status).toBe(200);expect(replay.body.idempotentReplay).toBe(true);
+  const persisted=[...repo.records.values()].filter(row=>row.module==='communication-message'&&row.payload.conversationKey===key);
+  expect(persisted).toHaveLength(1);expect(persisted[0].payload.idempotencyKey).toBe(idem);
+  expect((await request(app).get(`/api/messaging/conversations/${key}/messages`).set('authorization',teacher)).body.messages).toHaveLength(1);
  });
  it('validates attachment content and protects an uploaded attachment from outsiders',async()=>{
   const student=await auth('m-student@gw.test'),teacher=await auth('m-teacher@gw.test'),outsider=await auth('m-outsider@gw.test');

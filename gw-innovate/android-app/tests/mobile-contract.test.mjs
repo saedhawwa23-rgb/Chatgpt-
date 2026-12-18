@@ -110,3 +110,12 @@ test('mobile messaging subscribes to the configured gw_messages Supabase Realtim
     assert.ok(messaging.includes(label), `expected Android realtime detail: ${label}`);
   }
 });
+
+
+test('Android messaging renders an inbox and selected thread with Gifted Chat and idempotent sends', () => {
+  for (const value of ['Conversations', 'conversationPanel', 'items.map', 'GiftedChat', 'active.payload.title', 'Search conversation history', 'onSend={send}', 'Idempotency-Key']) {
+    assert.ok(messaging.includes(value), `expected Android inbox/thread render contract: ${value}`);
+  }
+  assert.match(messaging, /active\s*&&\s*<View style=\{styles\.chat\}/);
+  assert.match(messaging, /!active\s*&&\s*<View style=\{styles\.createPanel\}/);
+});
