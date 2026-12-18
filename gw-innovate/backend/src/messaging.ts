@@ -26,7 +26,9 @@ export function registerMessagingRoutes(app: Express, repo: Repository) {
   };
   app.get('/api/messaging/conversations', async (req, res) => {
     const rows = await repo.listRecords(conversationModule);
-    return res.json({ conversations: rows.filter(row => isMember(row, req.user!.id)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)), realtime: realtimeConfigured ? 'supabase' : 'polling', realtimeConfigured });
+    const memberRows = rows.filter(row => isMember(row, req.user!.id));
+    // [INSTITUTIONAL CONFIRMATION REQUIRED] No recipient-discovery endpoint exists; keep direct threads undiscoverable for now.
+    return res.json({ conversations: memberRows.filter(row => row.payload.type !== 'direct').sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)), directMessaging: 'disabled-pending-institutional-confirmation', directMessagingRule: '[INSTITUTIONAL CONFIRMATION REQUIRED] Direct messaging returns an empty list until an authorized recipient endpoint exists.', realtime: realtimeConfigured ? 'supabase' : 'polling', realtimeConfigured });
   });
   app.post('/api/messaging/conversations', async (req, res) => {
     try {
@@ -70,8 +72,13 @@ export function registerMessagingRoutes(app: Express, repo: Repository) {
       const conversation = await getConversation(String(req.params.key), req.user!.id); if (!conversation) return hidden(res);
       const input = messageSchema.parse(req.body);
       for (const id of input.attachmentIds) { const attachment = await repo.getAttachment(id); if (!attachment || attachment.resourceType !== 'conversation' || attachment.resourceQualifier !== 'communication-conversation' || attachment.resourceKey !== conversation.recordKey) return res.status(400).json({ error: 'Attachment is not valid for this conversation' }); }
+      const idem = z.string().uuid().safeParse(req.header('Idempotency-Key'));
+      if (req.header('Idempotency-Key') && !idem.success) return res.status(400).json({ error: 'Idempotency-Key must be a UUID' });
+      const idempotencyKey = idem.success ? idem.data : randomUUID();
+      const prior = (await repo.listRecords(messageModule)).find(row => row.payload.idempotencyKey === idempotencyKey && row.payload.senderId === req.user!.id);
+      if (prior) return res.status(200).json({ message: prior, deliveryStatus: 'sent', idempotentReplay: true });
       const key = randomUUID(); const now = new Date().toISOString();
-      const message = await repo.putRecord(messageModule, key, { key, conversationKey: conversation.recordKey, senderId: req.user!.id, text: input.text, attachmentIds: input.attachmentIds, sentAt: now, deliveryStatus: 'sent' }, req.user!.id);
+      const message = await repo.putRecord(messageModule, key, { key, conversationKey: conversation.recordKey, senderId: req.user!.id, text: input.text, attachmentIds: input.attachmentIds, idempotencyKey, sentAt: now, deliveryStatus: 'sent' }, req.user!.id);
       await repo.putRecord(conversationModule, conversation.recordKey, { ...conversation.payload, updatedAt: now }, req.user!.id, conversation.version);
       await repo.audit(req.user!.id, 'message-sent', 'communication-message', key);
       return res.status(201).json({ message, deliveryStatus: 'sent' });
