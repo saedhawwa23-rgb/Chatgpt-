@@ -112,10 +112,17 @@ test('mobile messaging subscribes to the configured gw_messages Supabase Realtim
 });
 
 
-test('Android messaging renders an inbox and selected thread with Gifted Chat and idempotent sends', () => {
-  for (const value of ['Conversations', 'conversationPanel', 'items.map', 'GiftedChat', 'active.payload.title', 'Search conversation history', 'onSend={send}', 'Idempotency-Key']) {
+test('Android messaging renders an inbox, empty state, FAB, and selected thread with Gifted Chat', () => {
+  for (const value of ['No conversations yet', 'Start a project or mentorship conversation.', 'accessibilityLabel={translate(\'New conversation\')}', 'items.map', 'GiftedChat', 'active.payload.title', 'Search conversation history', 'onSend={send}', 'Idempotency-Key']) {
     assert.ok(messaging.includes(value), `expected Android inbox/thread render contract: ${value}`);
   }
-  assert.match(messaging, /active\s*&&\s*<View style=\{styles\.chat\}/);
-  assert.match(messaging, /!active\s*&&\s*<View style=\{styles\.createPanel\}/);
+  assert.match(messaging, /if \(active\) return <View style=\{styles\.root\}>/);
+  assert.doesNotMatch(messaging, /translate\('Start a conversation'\)/);
+  assert.doesNotMatch(messaging, /\['direct',\s*'project',\s*'department',\s*'mentorship'\]/);
+});
+
+test('student navigation keeps Systems and role-allowed Projects visible and shortens Announcements', () => {
+  assert.match(app, /key !== 'projects' \|\| systems\.some\(\(entry\) => entry\.slug === 'project-accountability' && entry\.available\)/);
+  assert.match(app, /announcements: 'NEWS'/);
+  assert.match(app, /flexWrap: 'wrap'/);
 });

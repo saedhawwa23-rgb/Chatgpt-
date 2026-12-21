@@ -16,9 +16,13 @@
     "react-native-gifted-chat": "^3.6.0"
   },
   "devDependencies": {
+    "@testing-library/react-native": "^14.1.1",
+    "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.17",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -28,12 +32,16 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs && jest --runInBand"
   },
   "overrides": {
     "@expo/fingerprint": {
       "minimatch": "11.0.8"
     }
   },
-  "private": true
+  "private": true,
+  "jest": {
+    "preset": "jest-expo",
+    "testMatch": ["<rootDir>/tests/**/*.test.tsx"]
+  }
 }
