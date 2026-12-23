@@ -99,10 +99,11 @@ test('mobile exposes the language switcher on login and authenticated headers', 
   assert.ok(i18n.includes("'Mentorship'"), 'mentorship translation key must be present');
 });
 
-test('mobile messaging uses Gifted Chat and has no obsolete polling copy', () => {
-  assert.match(messaging, /react-native-gifted-chat/);
-  assert.match(messaging, /GiftedChat/);
-  assert.doesNotMatch(messaging, /Polling every five seconds/);
+test('mobile messaging uses the approved chat package and has no obsolete polling copy', () => {
+	assert.match(messaging, /@kesha-antonov\/react-native-chat/);
+	assert.match(messaging, /<Chat/);
+	assert.doesNotMatch(messaging, /react-native-gifted-chat|GiftedChat/);
+	assert.doesNotMatch(messaging, /Polling every five seconds/);
 });
 
 test('mobile messaging subscribes to the configured gw_messages Supabase Realtime channel', () => {
@@ -112,8 +113,8 @@ test('mobile messaging subscribes to the configured gw_messages Supabase Realtim
 });
 
 
-test('Android messaging renders an inbox, empty state, FAB, and selected thread with Gifted Chat', () => {
-  for (const value of ['No conversations yet', 'Start a project or mentorship conversation.', 'accessibilityLabel={translate(\'New conversation\')}', 'items.map', 'GiftedChat', 'active.payload.title', 'Search conversation history', 'onSend={send}', 'Idempotency-Key']) {
+test('Android messaging renders an inbox, empty state, FAB, and selected thread with the approved chat package', () => {
+	for (const value of ['No conversations yet', 'Start a project or mentorship conversation.', 'accessibilityLabel={translate(\'New conversation\')}', 'items.map', '<Chat', 'active.payload.title', 'Search conversation history', 'onSend={send}', 'Idempotency-Key']) {
     assert.ok(messaging.includes(value), `expected Android inbox/thread render contract: ${value}`);
   }
   assert.match(messaging, /if \(active\) return <View style=\{styles\.root\}>/);

@@ -2,15 +2,15 @@ import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import App from '../App';
 
-// Gifted Chat's native keyboard/reanimated internals need a compiled Android/iOS module.
+// The approved chat package's native keyboard/reanimated internals need a compiled Android/iOS module.
 // Keep the real App and MessagingMobile mounted, and render its actual TextInput props here.
-jest.mock('react-native-gifted-chat', () => ({
-  GiftedChat: (props: any) => {
+jest.mock('@kesha-antonov/react-native-chat', () => ({
+  Chat: (props: any) => {
     const ReactNative = jest.requireActual('react-native');
     const ReactRuntime = jest.requireActual('react');
     return ReactRuntime.createElement(
       ReactNative.View,
-      { testID: 'gifted-chat-test-double' },
+      { testID: 'approved-chat-test-double' },
       ...props.messages.map((message: { _id: string; text: string }) => ReactRuntime.createElement(ReactNative.Text, { key: String(message._id) }, message.text)),
       ReactRuntime.createElement(ReactNative.TextInput, props.textInputProps),
     );

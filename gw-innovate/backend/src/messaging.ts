@@ -26,9 +26,21 @@ export function registerMessagingRoutes(app: Express, repo: Repository) {
   };
   app.get('/api/messaging/conversations', async (req, res) => {
     const rows = await repo.listRecords(conversationModule);
+    const messageRows = await repo.listRecords(messageModule);
     const memberRows = rows.filter(row => isMember(row, req.user!.id));
     // [INSTITUTIONAL CONFIRMATION REQUIRED] No recipient-discovery endpoint exists; keep direct threads undiscoverable for now.
-    return res.json({ conversations: memberRows.filter(row => row.payload.type !== 'direct').sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)), directMessaging: 'disabled-pending-institutional-confirmation', directMessagingRule: '[INSTITUTIONAL CONFIRMATION REQUIRED] Direct messaging returns an empty list until an authorized recipient endpoint exists.', realtime: realtimeConfigured ? 'supabase' : 'polling', realtimeConfigured });
+    const conversations = memberRows.filter(row => row.payload.type !== 'direct').map(row => {
+      const readAt = String((row.payload.readAt as Record<string, string> | undefined)?.[req.user!.id] ?? '1970-01-01T00:00:00.000Z');
+      const messages = messageRows.filter(message => message.payload.conversationKey === row.recordKey).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      const lastMessage = messages.at(-1);
+      return {
+        ...row,
+        unreadCount: messages.filter(message => message.payload.senderId !== req.user!.id && String(message.payload.sentAt ?? message.createdAt) > readAt).length,
+        lastMessagePreview: lastMessage ? String(lastMessage.payload.text ?? '') : '',
+        lastMessageAt: lastMessage?.payload.sentAt ?? lastMessage?.createdAt,
+      };
+    }).sort((a,b) => String(b.lastMessageAt ?? b.updatedAt).localeCompare(String(a.lastMessageAt ?? a.updatedAt)));
+    return res.json({ conversations, directMessaging: 'disabled-pending-institutional-confirmation', directMessagingRule: '[INSTITUTIONAL CONFIRMATION REQUIRED] Direct messaging returns an empty list until an authorized recipient endpoint exists.', realtime: realtimeConfigured ? 'supabase' : 'polling', realtimeConfigured });
   });
   app.post('/api/messaging/conversations', async (req, res) => {
     try {
@@ -65,7 +77,8 @@ export function registerMessagingRoutes(app: Express, repo: Repository) {
     const conversation = await getConversation(String(req.params.key), req.user!.id); if (!conversation) return hidden(res);
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase().slice(0,160) : '';
     const rows = (await repo.listRecords(messageModule)).filter(row => row.payload.conversationKey === conversation.recordKey && (!q || String(row.payload.text ?? '').toLowerCase().includes(q))).sort((a,b) => a.createdAt.localeCompare(b.createdAt)).slice(-500);
-    return res.json({ messages: rows.map(row => ({ ...row, deliveryStatus: 'delivered', readBy: Object.keys((conversation.payload.readAt as Record<string,string>) ?? {}).filter(id => id !== row.payload.senderId) })), realtime: realtimeConfigured ? 'supabase' : 'polling', realtimeConfigured });
+    const readAt = (conversation.payload.readAt as Record<string, string> | undefined) ?? {};
+    return res.json({ messages: rows.map(row => ({ ...row, deliveryStatus: 'delivered', readBy: Object.entries(readAt).filter(([id, at]) => id !== row.payload.senderId && new Date(at).getTime() >= new Date(String(row.payload.sentAt ?? row.createdAt)).getTime()).map(([id]) => id) })), realtime: realtimeConfigured ? 'supabase' : 'polling', realtimeConfigured });
   });
   app.post('/api/messaging/conversations/:key/messages', async (req, res) => {
     try {
@@ -81,6 +94,8 @@ export function registerMessagingRoutes(app: Express, repo: Repository) {
       const message = await repo.putRecord(messageModule, key, { key, conversationKey: conversation.recordKey, senderId: req.user!.id, text: input.text, attachmentIds: input.attachmentIds, idempotencyKey, sentAt: now, deliveryStatus: 'sent' }, req.user!.id);
       await repo.putRecord(conversationModule, conversation.recordKey, { ...conversation.payload, updatedAt: now }, req.user!.id, conversation.version);
       await repo.audit(req.user!.id, 'message-sent', 'communication-message', key);
+      const recipients = (Array.isArray(conversation.payload.participantIds) ? conversation.payload.participantIds : []).filter(id => id !== req.user!.id);
+      await Promise.all(recipients.map(recipientId => repo.notify(recipientId, 'message-received', 'New message', input.text.trim() || 'A secure attachment was shared with you.', 'communication-conversation', conversation.recordKey)));
       return res.status(201).json({ message, deliveryStatus: 'sent' });
     } catch (error) { if (error instanceof z.ZodError) return res.status(400).json({ error: 'Invalid message' }); throw error; }
   });

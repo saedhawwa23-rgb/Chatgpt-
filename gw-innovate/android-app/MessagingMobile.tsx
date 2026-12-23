@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
-import { GiftedChat, IMessage } from 'react-native-gifted-chat';
+import { Chat, IMessage } from '@kesha-antonov/react-native-chat';
 import { AttachmentPanel } from './AttachmentPanel';
 import { t as translate, useI18n } from './i18n';
 
@@ -127,7 +127,7 @@ export default function MessagingMobile({ base, token, userId, userDepartment }:
       <TextInput value={search} onChangeText={setSearch} placeholder={translate('Search conversation history')} accessibilityLabel={translate('Search conversation history')} style={styles.search} />
     </View>
     {!!error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
-    <GiftedChat messages={giftedMessages} onSend={send} user={{ _id: userId }} renderAvatar={null} textInputProps={{ accessibilityLabel: translate('Write a message'), placeholder: translate('Write a message') }} />
+    <Chat messages={giftedMessages} onSend={send} user={{ _id: userId }} renderAvatar={null} textInputProps={{ accessibilityLabel: translate('Write a message'), placeholder: translate('Write a message') }} attachments={false} audioRecording={false} videoRecording={false} enableKeyboardProvider={true} />
     <AttachmentPanel base={base} token={token} resourceType="conversation" resourceKey={active.recordKey} title={translate('Chat images and documents')} onUploaded={id => setAttachmentIds(current => [...current, id])} />
   </View>;
 
