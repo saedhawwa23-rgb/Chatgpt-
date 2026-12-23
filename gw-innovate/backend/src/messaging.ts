@@ -45,6 +45,7 @@ export function registerMessagingRoutes(app: Express, repo: Repository) {
   app.post('/api/messaging/conversations', async (req, res) => {
     try {
       const input = createSchema.parse(req.body); const actor = req.user!; let ids = [...new Set([actor.id, ...(input.participantIds ?? [])])];
+      if (input.type === 'direct' && !actor.roles.includes('admin')) return res.status(403).json({ error: '[INSTITUTIONAL CONFIRMATION REQUIRED] Direct conversation creation is disabled until an authorized recipient endpoint exists.' });
       if (input.type === 'department') {
         const department = input.department ?? actor.department;
         if (!department || department !== actor.department && !actor.roles.some(role => ['admin','first_dean','second_leader','third_dean'].includes(role))) return res.status(403).json({ error: 'Department channel scope is not authorized' });

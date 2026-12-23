@@ -13,6 +13,7 @@ const workflowMigration = readFileSync(workflowMigrationPath, 'utf8');
 const startupMigration = readFileSync(startupMigrationPath, 'utf8');
 const sharedRecordMigration = readFileSync(sharedRecordMigrationPath, 'utf8');
 const repository = readFileSync(repositoryPath, 'utf8');
+const realtimeMigrations = ['021_messages_realtime.sql', '022_messaging_persistence.sql', '023_messages_rls_participant_access.sql'].map(name => readFileSync(fileURLToPath(new URL(`../../db/${name}`, import.meta.url)), 'utf8')).join('\n');
 
 describe('domain migration security and integration intent', () => {
   it('constrains database case namespaces to all 15 canonical system slugs', () => {
@@ -69,5 +70,15 @@ describe('domain migration security and integration intent', () => {
     expect(sharedRecordMigration).toContain('FROM PUBLIC, anon, authenticated, service_role');
     expect(sharedRecordMigration).toContain('BEFORE UPDATE OR DELETE ON public.gw_shared_record_handoff');
     expect(sharedRecordMigration).toContain('BEFORE TRUNCATE ON public.gw_shared_record_handoff');
+  });
+  it('secures every messaging realtime table with RLS and no client grants', () => {
+    const realtimeTables = ['gw_messages'];
+    for (const table of realtimeTables) {
+      expect(realtimeMigrations).toContain(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`);
+      expect(realtimeMigrations).toContain(`REVOKE ALL PRIVILEGES ON TABLE public.${table} FROM PUBLIC, anon, authenticated, service_role`);
+      expect(realtimeMigrations).toContain(`ALTER PUBLICATION supabase_realtime ADD TABLE public.${table}`);
+    }
+    expect(realtimeMigrations).toContain('CREATE POLICY gw_messages_participant_select');
+    expect(realtimeMigrations).toContain("current_setting('request.jwt.claim.sub', true)");
   });
 });
