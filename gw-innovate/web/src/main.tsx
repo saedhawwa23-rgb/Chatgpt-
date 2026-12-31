@@ -10,6 +10,7 @@ import { I18nProvider, LanguageSwitcher, t as translate, useI18n } from './i18n'
 import { MessagingWorkspace } from './messaging';
 import { DepartmentRequestPanel, FinanceDashboard, ProcurementRecordDetails } from './phaseG';
 import { LeadershipDashboard } from './leadership';
+import { ApiErrorNotice, friendlyHttpError } from './apiError';
 
 type Field = { key: string; label: string; kind: 'text' | 'textarea' | 'number' | 'date' | 'choice'; required: boolean; options?: string[] };
 type System = { id: string; name: string; slug: string; fields: Field[]; status: string; workflowStatus: string; available: boolean };
@@ -31,8 +32,11 @@ const TOKEN_KEY = 'gw-innovate-access-token';
 
 async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API_ROOT}${path}`, { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...init.headers } });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
+  const text = await response.text();
+  let body: unknown = {};
+  try { body = text ? JSON.parse(text) : {}; } catch { body = text; }
+  if (!response.ok) throw new Error(friendlyHttpError(response.status, body));
+  if (!text) return {} as T;
   return body as T;
 }
 
@@ -287,7 +291,7 @@ function AppContent() {
   return <main className="app-shell">
     <header className="topbar"><a className="brand" href="#top" onClick={event => { event.preventDefault(); setActive(null); resetForm(); }}><img className="institution-logo header-logo" src={BRANDING.logoSmallSrc} alt="" aria-hidden="true" /><span><b>{BRANDING.productName}</b><small>{BRANDING.institutionName.toUpperCase()}</small></span></a><div className="user-menu"><span className="user-name">{user.name}<small>{user.roles.join(' · ') || translate('No assigned role')}</small></span><LanguageSwitcher /><button className="quiet-button" onClick={signOut}>Sign out</button></div></header>
     <section className="intro"><div><p className="eyebrow">INSTITUTIONAL WORKSPACE</p><h1>Innovation, projects and opportunity.</h1><p className="intro-copy">Create and track records in systems your account is permitted to use. Approval rules and institutional authorities are not inferred by this interface.</p></div><div className="summary-box"><strong>{systems.length || '—'}</strong><span>official systems</span><small>{availableCount} available to this account</small></div></section>
-    {error && <div className="notice error" role="alert">{error}<button aria-label="Dismiss" onClick={() => setError('')}>×</button></div>}
+    {error && <ApiErrorNotice message={error} onDismiss={() => setError('')} />}
     {notice && <div className="notice success" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
     <nav className="session7-shortcuts" aria-label="Institutional workspaces"><button className={section === 'systems' ? 'selected' : ''} onClick={() => { setSection('systems'); setActive(null); }}>Systems</button><button className={section === 'messaging' ? 'selected' : ''} onClick={() => { setSection('messaging'); setActive(null); }}>Messaging</button><button className={section === 'opportunities' ? 'selected' : ''} onClick={() => { setSection('opportunities'); setActive(null); }}>Opportunities</button><button className={section === 'announcements' ? 'selected' : ''} onClick={() => { setSection('announcements'); setActive(null); }}>Announcements</button>{user.roles.some(role => ['admin', 'first_dean', 'second_leader', 'third_dean'].includes(role)) && <button className={section === 'analytics' ? 'selected' : ''} onClick={() => { setSection('analytics'); setActive(null); }}>Analytics</button>}{user.roles.some(role => ['first_dean', 'second_leader', 'third_dean'].includes(role)) && <><button className={section === 'leadership' ? 'selected' : ''} onClick={() => { setSection('leadership'); setActive(null); }}>Leadership dashboard</button><button className={section === 'phase2' ? 'selected' : ''} onClick={() => { setSection('phase2'); setActive(null); }}>Phase 2</button></>}{user.roles.includes('first_dean') && <><button className={section === 'governance' ? 'selected' : ''} onClick={() => { setSection('governance'); setActive(null); }}>Governance</button><button className={section === 'users' ? 'selected' : ''} onClick={() => { setSection('users'); setActive(null); }}>User Management</button></>}{user.roles.some(role => ['teacher', 'third_dean'].includes(role)) && <button className={section === 'technology' ? 'selected' : ''} onClick={() => { setSection('technology'); setActive(null); }}>Technology Reviews</button>}</nav>
     <div className="case-intake-launcher"><label>{translate('New intake')}<select aria-label={translate('Select system for intake')} value={active?.slug ?? ''} onChange={event => { const target = systems.find(system => system.slug === event.target.value); if (target) { setSection('systems'); setActive(target); setForceGenericIntake(true); resetForm(); } }}><option value="">{translate('Choose system…')}</option>{systems.filter(system => system.available).map(system => <option key={system.slug} value={system.slug}>{translate(system.name)}</option>)}</select></label><button type="button" className="primary" disabled={!active} onClick={() => { if (active) { setSection('systems'); setForceGenericIntake(true); resetForm(); } }}>{translate('Create intake')}</button></div>

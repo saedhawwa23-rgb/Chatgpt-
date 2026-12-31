@@ -8,6 +8,7 @@ import { BRANDING } from './branding';
 import { AttachmentPanel, AttachmentQueueHandle } from './AttachmentPanel';
 import { I18nProvider, LanguageSwitcher, t as translate, useI18n } from './i18n';
 import MessagingMobile from './MessagingMobile';
+import { friendlyHttpError } from './apiError';
 
 type User = { id: string; email: string; name: string; roles: string[]; approvalLevel: number; department?: string };
 type DomainField = { key: string; label: string; kind: 'text' | 'textarea' | 'number' | 'date' | 'choice'; required: boolean; options?: string[] };
@@ -36,8 +37,8 @@ async function api<T>(base: string, path: string, token?: string, options: Reque
   });
   const text = await response.text();
   let data: any = {};
-  try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text || 'Unexpected server response' }; }
-  if (!response.ok) throw new Error(data?.error ? String(data.error) : `Request failed (${response.status})`);
+  try { data = text ? JSON.parse(text) : {}; } catch { data = text; }
+  if (!response.ok) throw new Error(friendlyHttpError(response.status, data));
   return data as T;
 }
 function validUrl(value: string) {

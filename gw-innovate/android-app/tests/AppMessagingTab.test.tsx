@@ -36,14 +36,17 @@ const student = { id: 'student-usman', email: 'student@example.test', name: 'Usm
 const availableProjectSystem = { id: 'project-accountability', name: 'Project Accountability', slug: 'project-accountability', fields: [], available: true, workflowStatus: 'active', status: 'active' };
 const syntheticConversation = { recordKey: 'test-project-thread-01', payload: { title: 'Seeded Project Discussion', type: 'project', projectKey: 'project-test-01' } };
 let conversations: typeof syntheticConversation[] = [];
+let systemsErrorStatus: 404 | 500 | 502 | null = null;
 
 beforeEach(() => {
   conversations = [];
+  systemsErrorStatus = null;
   global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = (init?.method ?? 'GET').toUpperCase();
     let data: unknown = {};
     if (url.pathname === '/api/me') data = { user: student };
+    else if (url.pathname === '/api/systems' && systemsErrorStatus) return { ok: false, status: systemsErrorStatus, json: async () => { throw new Error('HTML response'); }, text: async () => '<html><body>raw backend error</body></html>' } as unknown as Response;
     else if (url.pathname === '/api/systems') data = { systems: [availableProjectSystem] };
     else if (url.pathname === '/api/systems/project-accountability/cases') data = { cases: [] };
     else if (url.pathname === '/api/notifications') data = { notifications: [] };
@@ -90,4 +93,13 @@ test('the actual App opens a seeded synthetic project conversation as a full-scr
   expect(screen.getByLabelText('Back to inbox')).toBeTruthy();
   expect(screen.getByPlaceholderText('Write a message')).toBeTruthy();
   expect(screen.queryByText('No conversations yet')).toBeNull();
+});
+
+test.each([404, 500, 502] as const)('renders a friendly Android error for HTTP %s without raw HTML in the view hierarchy', async (status) => {
+  systemsErrorStatus = status;
+  const screen = await render(<App />);
+  const friendly = status === 404 ? 'The requested resource was not found.' : 'The service is temporarily unavailable. Please try again.';
+  expect(await screen.findByText(new RegExp(friendly.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeTruthy();
+  expect(screen.queryByText('<html><body>raw backend error</body></html>')).toBeNull();
+  expect(screen.queryByText(/raw backend error/)).toBeNull();
 });
